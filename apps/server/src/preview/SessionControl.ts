@@ -24,7 +24,8 @@ const settle = (work: Promise<unknown>) =>
 
 /** Reserves control immediately, but drains running work before the new owner can act. */
 export class SessionControl {
-  readonly agentId: string | null;
+  readonly defaultAgentId: string | null;
+  private grantedAgentId: string | null = null;
   private readonly onGenerationChange: () => void;
   private tail: Promise<unknown> = Promise.resolve();
   private latestHuman: {
@@ -34,12 +35,24 @@ export class SessionControl {
   private pending: Promise<void> = Promise.resolve();
   private readonly handoff = new Set<Promise<void>>();
   private owner: string | null = null;
-  private epoch = 0;
+  private readonly epochs = { agent: 0, viewer: 0 };
   private closed = false;
 
-  constructor(agentId: string | null, onGenerationChange: () => void = () => {}) {
-    this.agentId = agentId;
+  constructor(defaultAgentId: string | null, onGenerationChange: () => void = () => {}) {
+    this.defaultAgentId = defaultAgentId;
     this.onGenerationChange = onGenerationChange;
+  }
+
+  get agentId() {
+    return this.grantedAgentId ?? this.defaultAgentId;
+  }
+
+  setAgentGrant(agentId: string | null) {
+    const previous = this.agentId;
+    this.grantedAgentId = agentId;
+    if (previous === this.agentId) return;
+    this.epochs.agent++;
+    this.onGenerationChange();
   }
 
   get controller() {
@@ -47,7 +60,7 @@ export class SessionControl {
   }
 
   get generation() {
-    return this.epoch;
+    return this.epochs.agent;
   }
 
   private enqueue<A>(run: () => Promise<A>): Promise<A> {
@@ -84,18 +97,24 @@ export class SessionControl {
   private changeOwner(owner: string | null) {
     this.latestHuman = null;
     this.owner = owner;
-    this.epoch++;
+    this.epochs.agent++;
+    this.epochs.viewer++;
     this.onGenerationChange();
   }
 
-  private async action<A>(allowed: () => boolean, run: () => Promise<A>, deadlineMs?: number) {
+  private async action<A>(
+    allowed: () => boolean,
+    run: () => Promise<A>,
+    controller: "agent" | "viewer",
+    deadlineMs?: number,
+  ) {
     this.assertOpen();
     if (!allowed())
       throw new BrowserControlInterrupted({ message: "You do not control this browser tab." });
-    const epoch = this.epoch;
+    const epoch = this.epochs[controller];
     return this.enqueue(async () => {
       this.assertOpen();
-      if (epoch !== this.epoch || !allowed()) throw new BrowserControlInterrupted();
+      if (epoch !== this.epochs[controller] || !allowed()) throw new BrowserControlInterrupted();
       if (deadlineMs !== undefined && performance.now() >= deadlineMs) {
         throw new DOMException(
           "This browser request expired before it could start.",
@@ -125,7 +144,7 @@ export class SessionControl {
           reason: "humanControl",
         }),
       );
-    return this.action(() => this.agentMayAct(agentId) && this.owner === null, run, deadlineMs);
+    return this.action(() => this.agentCanActNow(agentId), run, "agent", deadlineMs);
   }
 
   agentCanActNow(agentId: string) {
@@ -147,7 +166,7 @@ export class SessionControl {
   }
 
   human<A>(viewerId: string, run: () => Promise<A>) {
-    return this.action(() => this.owner === viewerId, run);
+    return this.action(() => this.owner === viewerId, run, "viewer");
   }
 
   /**

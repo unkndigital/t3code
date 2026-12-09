@@ -6,6 +6,8 @@ import {
   EnvironmentId,
   FILL_PREVIEW_VIEWPORT,
   ThreadId,
+  type PreviewAutomationPermissionInput,
+  type PreviewAutomationPermission,
 } from "@t3tools/contracts";
 import { type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -19,6 +21,12 @@ import type { PreviewableServer } from "./useDiscoveredLocalServers";
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(async (_tabId: string, _url: string): Promise<void> => undefined),
   rememberPreviewUrl: vi.fn(),
+  automationPermission: vi.fn<
+    (request: { input: PreviewAutomationPermissionInput }) => Promise<{
+      _tag: "Success";
+      value: PreviewAutomationPermission;
+    }>
+  >(),
   readPreparedConnection: vi.fn(() => ({ httpBaseUrl: "http://172.25.85.75:3773" })),
   readEnvironmentScope: vi.fn((_environmentId?: unknown, _scope?: unknown) => true),
   setAnnotationSendEnabled: vi.fn(async (_tabId: string, _enabled: boolean): Promise<void> => {}),
@@ -97,6 +105,15 @@ vi.mock(import("~/state/session"), async (original) => ({
   readEnvironmentScope: mocks.readEnvironmentScope,
   useEnvironmentScope: mocks.readEnvironmentScope,
 }));
+vi.mock(import("~/state/use-atom-command"), async (original) => {
+  const actual = await original();
+  return {
+    useAtomCommand: ((command, options) =>
+      command.label === "environment-data:preview:automation-permission"
+        ? mocks.automationPermission
+        : actual.useAtomCommand(command, options)) as typeof actual.useAtomCommand,
+  };
+});
 vi.mock(import("~/browser/browserDefaults"), async (original) => ({
   ...(await original()),
   useBrowserDefaults: () => STUB_BROWSER_DEFAULTS,
@@ -203,6 +220,7 @@ import { previewRuntimeTabId } from "~/browser/previewRuntimeTabId";
 import { usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
 import { PreviewView } from "./PreviewView";
 import { ToastProvider } from "~/components/ui/toast";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { ComposerHandleContext } from "~/composerHandleContext";
 import type { ChatComposerHandle } from "../chat/ChatComposer";
 
@@ -251,6 +269,53 @@ function setup() {
 }
 
 describe("PreviewView", () => {
+  it("asks before handing tabs to the current chat and shows the granted scope", async () => {
+    setup();
+    mocks.streamedServerTab = true;
+    let mode: PreviewAutomationPermission["mode"] = "default";
+    mocks.automationPermission.mockImplementation(async ({ input: { change } }) => {
+      if (change?.mode === "all" && !change.confirmation) {
+        return {
+          _tag: "Success",
+          value: { mode, canGrant: true, confirmation: "confirmed-scope" },
+        };
+      }
+      if (change) mode = change.mode;
+      return { _tag: "Success", value: { mode, canGrant: true } };
+    });
+
+    await using _screen = await render(
+      <>
+        {view()}
+        <ConfirmDialogHost />
+      </>,
+    );
+    const openPermissions = async () => {
+      await page.getByRole("button", { name: "Preview menu" }).click();
+      const trigger = page.getByRole("menuitem", { name: "Allow Control" });
+      await expect.element(trigger).toBeEnabled();
+      await trigger.click();
+    };
+    await openPermissions();
+    await expect
+      .element(page.getByRole("menuitemradio", { name: "Keep Default Permissions" }))
+      .toHaveAttribute("aria-checked", "true");
+    const all = page.getByRole("menuitemradio", { name: "Allow All Tabs" });
+    await all.click();
+    const cancel = page.getByRole("button", { name: "Cancel", exact: true });
+    await expect.element(cancel).toHaveFocus();
+    await cancel.click();
+    expect(mode).toBe("default");
+
+    await openPermissions();
+    await all.click();
+    await page.getByRole("button", { name: "Confirm", exact: true }).click();
+    await openPermissions();
+    await expect.element(all).toHaveAttribute("aria-checked", "true");
+    await page.getByRole("menuitemradio", { name: "Allow This Tab" }).click();
+    await expect.poll(() => mode).toBe("tab");
+  });
+
   const savedCapture = (kind: "screenshot" | "recording", sizeBytes = 3) => {
     const artifact =
       kind === "screenshot"

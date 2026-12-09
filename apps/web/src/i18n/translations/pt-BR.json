@@ -23102,5 +23102,13 @@
   "fdce7a834dd0dc4e": "Abrir em janela separada",
   "3c308ae0ad70a2b1": "Clique com o botão direito em uma thread para abri-la em sua própria janela.",
   "d5955ff43dc976f4": "Janelas destacadas de thread",
-  "0419a86dcbff1088": "beta popout destacar flutuante independente thread janela"
+  "0419a86dcbff1088": "beta popout destacar flutuante independente thread janela",
+  "00e366d798c2b80c": "Permitir controle",
+  "43ab17957c04137c": "Manter permissões padrão",
+  "8d112070ab408d4e": "Permitir esta aba",
+  "96e41f17d180838c": "Permitir todas as abas",
+  "6b87702975ab4cdd": "Inicie uma sessão de agente para permitir o controle.",
+  "014956acecee601d": "Outra sessão de agente já controla uma ou mais dessas abas. Quer transferir o controle para este chat?",
+  "8d5ca48ebe6aaff5": "As permissões das abas do navegador mudaram. Tente novamente.",
+  "ae3396d79b7ac774": "Não foi possível alterar as permissões das abas do navegador"
 }

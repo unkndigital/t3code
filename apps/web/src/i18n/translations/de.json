@@ -23161,5 +23161,13 @@
   "fdce7a834dd0dc4e": "In eigenem Fenster öffnen",
   "3c308ae0ad70a2b1": "Klicke mit der rechten Maustaste auf einen Thread, um ihn in einem eigenen Fenster zu öffnen.",
   "d5955ff43dc976f4": "Thread-Pop-out-Fenster",
-  "0419a86dcbff1088": "beta popout ablösen schwebend eigenständig thread fenster"
+  "0419a86dcbff1088": "beta popout ablösen schwebend eigenständig thread fenster",
+  "00e366d798c2b80c": "Steuerung erlauben",
+  "43ab17957c04137c": "Standardberechtigungen beibehalten",
+  "8d112070ab408d4e": "Diesen Tab freigeben",
+  "96e41f17d180838c": "Alle Tabs freigeben",
+  "6b87702975ab4cdd": "Starte eine Agentensitzung, um die Steuerung freizugeben.",
+  "014956acecee601d": "Eine andere Agentensitzung steuert bereits mindestens einen dieser Tabs. Soll dieser Chat die Steuerung übernehmen?",
+  "8d5ca48ebe6aaff5": "Die Berechtigungen für die Browser-Tabs haben sich geändert. Versuche es erneut.",
+  "ae3396d79b7ac774": "Die Berechtigungen für die Browser-Tabs konnten nicht geändert werden"
 }

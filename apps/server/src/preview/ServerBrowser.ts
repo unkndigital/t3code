@@ -26,6 +26,8 @@ import {
   type PreviewAutomationHoverInput,
   type PreviewAutomationLoadError,
   type PreviewAutomationNavigateInput,
+  type PreviewAutomationPermission,
+  type PreviewAutomationPermissionInput,
   type PreviewAutomationNetworkEntry,
   type PreviewAutomationOpenInput,
   type PreviewAutomationPressInput,
@@ -40,6 +42,7 @@ import {
   type PreviewAutomationUploadInput,
   type PreviewAutomationWaitForInput,
   PreviewClearProfileError,
+  PreviewSessionLookupError,
   type PreviewEvent,
   type PreviewNavStatus,
   type PreviewSessionSnapshot,
@@ -50,6 +53,7 @@ import {
   PREVIEW_TITLE_MAX_LENGTH,
   truncatePreviewTitle,
 } from "@t3tools/contracts";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { AgentScope, agentScopeLauncherScript } from "@t3tools/shared/AgentScope";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -106,6 +110,7 @@ const SavedProfilesJson = Schema.fromJsonString(
 );
 const decodeSavedProfiles = Schema.decodeUnknownEffect(SavedProfilesJson);
 const encodeSavedProfiles = Schema.encodeSync(SavedProfilesJson);
+const encodeAutomationConfirmation = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const RENDER_SCALE = 2;
 // Chromium sends its next frame once one is acked, so the spacing of acks caps viewers near
 // 30 fps however many unacked frames the host allows (headless Chromium three, desktop one).
@@ -388,6 +393,9 @@ export type ProfileReporter = (input: PreviewReportProfilesInput) => Effect.Effe
 export class ServerBrowser extends Context.Service<
   ServerBrowser,
   {
+    readonly automationPermission: (
+      input: PreviewAutomationPermissionInput,
+    ) => Effect.Effect<PreviewAutomationPermission, PreviewSessionLookupError>;
     readonly attachViewer: (input: {
       readonly threadId: string;
       readonly tabId: string;
@@ -752,6 +760,8 @@ const make = Effect.gen(function* () {
   const manager = yield* PreviewManager.PreviewManager;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const environment = yield* ServerEnvironment.ServerEnvironment;
+  const environmentId = yield* environment.getEnvironmentId;
+  const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const previewBrowser = yield* PreviewBrowser.PreviewBrowser;
   const desktopChannel = yield* DesktopBrowserChannel.DesktopBrowserChannel;
   const agentTurns = yield* (yield* PreviewAgentActivity.PreviewAgentActivity).changes;
@@ -768,6 +778,11 @@ const make = Effect.gen(function* () {
   const launchersDir = NodePath.join(config.stateDir, "server-browser", "launchers");
 
   const tabs = new Map<string, ServerTab>();
+  // These grants follow the live preview sessions through CDP and viewer reconnects.
+  const automationGrants = new Map<
+    ThreadId,
+    { mode: "tab" | "all"; agentId: string; tabIds: Set<string> }
+  >();
   const pendingTabs = new Map<
     string,
     { readonly agentId: string | null; promise?: Promise<ServerTab> }
@@ -1407,6 +1422,8 @@ const make = Effect.gen(function* () {
     const control = new SessionControl(snapshot.automationOwner ?? null, () =>
       ServerBrowserPage.invalidateRefs(page),
     );
+    const grant = automationGrants.get(ThreadId.make(snapshot.threadId));
+    if (grant?.tabIds.has(snapshot.tabId)) control.setAgentGrant(grant.agentId);
     let pendingFileChooserOffer = Promise.resolve();
     const tab: ServerTab = {
       threadId: ThreadId.make(snapshot.threadId),
@@ -2031,9 +2048,9 @@ const make = Effect.gen(function* () {
         ...(opener.profileId === undefined ? {} : { profileId: opener.profileId }),
         colorScheme: opener.colorScheme,
         openerTabId: opener.tabId,
-        ...(opener.control.agentId === null
+        ...(opener.control.defaultAgentId === null
           ? {}
-          : { automationOwner: opener.control.agentId, reveal: false }),
+          : { automationOwner: opener.control.defaultAgentId, reveal: false }),
         beforePublish: (snapshot) =>
           adoptedPages.set(tabKey(snapshot.threadId, snapshot.tabId), {
             page: popup,
@@ -2043,7 +2060,8 @@ const make = Effect.gen(function* () {
       }),
     ).then(
       (tab) => {
-        if (opener.control.agentId === null) controller?.push({ _tag: "popup", tabId: tab.tabId });
+        if (opener.control.defaultAgentId === null)
+          controller?.push({ _tag: "popup", tabId: tab.tabId });
       },
       async () => {
         await popup.close().catch(constVoid);
@@ -2093,7 +2111,7 @@ const make = Effect.gen(function* () {
     [...pendingTabs.entries()].filter(([key]) => !tabs.has(key)).map(([, pending]) => pending);
   const serverAtTabLimit = () => tabs.size + openingReservations().length >= SERVER_TAB_LIMIT;
   const agentAtTabLimit = (agentSessionId: string) =>
-    [...tabs.values()].filter((tab) => tab.control.agentId === agentSessionId).length +
+    [...tabs.values()].filter((tab) => tab.control.defaultAgentId === agentSessionId).length +
       openingReservations().filter((pending) => pending.agentId === agentSessionId).length >=
     AGENT_TAB_LIMIT;
   const atTabLimit = (agentSessionId: string) =>
@@ -2116,7 +2134,7 @@ const make = Effect.gen(function* () {
     const cutoff = Date.now() - AGENT_TAB_IDLE_MS;
     return [...tabs.values()].filter(
       (tab) =>
-        tab.control.agentId !== null &&
+        tab.control.defaultAgentId !== null &&
         !reclaimingTabs.has(tab) &&
         !isVisible(tab) &&
         tab.usedAt < cutoff,
@@ -2915,12 +2933,6 @@ const make = Effect.gen(function* () {
         message: "No server preview tab is open for this thread. Call preview_open first.",
       });
     }
-    if (!READ_OPERATIONS.has(request.operation) && !tab.control.agentMayAct(request.agentSessionId))
-      throw new BrowserControlInterrupted({
-        message:
-          "This tab belongs to another agent session. You can read it, but open your own tab to act.",
-        reason: "agentMismatch",
-      });
     return tab;
   };
 
@@ -3121,6 +3133,13 @@ const make = Effect.gen(function* () {
       }
     }
     const tab = await requireTab(request);
+    const agentSessionId = request.agentSessionId!;
+    if (!READ_OPERATIONS.has(request.operation) && !tab.control.agentMayAct(agentSessionId))
+      throw new BrowserControlInterrupted({
+        message:
+          "This tab belongs to another agent session. You can read it, but open your own tab to act.",
+        reason: "agentMismatch",
+      });
     // Closing must unblock an action waiting on a dialog, without queueing behind it.
     if (request.operation === "close") {
       if (tab.control.agentId === null)
@@ -3154,8 +3173,6 @@ const make = Effect.gen(function* () {
       await resolveDialog(tab, { accept, promptText, authChallengeId });
       return statusWithTitle(tab, request.agentSessionId);
     }
-    const agentSessionId = request.agentSessionId!;
-
     if (READ_OPERATIONS.has(request.operation) && !tab.control.agentCanActNow(agentSessionId)) {
       return tab.control.observe(async () => {
         if (tab.dialog)
@@ -3400,7 +3417,13 @@ const make = Effect.gen(function* () {
       }
       const key = tabKey(event.threadId, event.tabId);
       const tab = tabs.get(key);
-      if (event.type === "closed" && !tab && pendingTabs.has(key)) closedPendingTabs.add(key);
+      if (event.type === "closed") {
+        const threadId = ThreadId.make(event.threadId);
+        const grant = automationGrants.get(threadId);
+        if (grant?.tabIds.delete(event.tabId) && grant.tabIds.size === 0)
+          automationGrants.delete(threadId);
+        if (!tab && pendingTabs.has(key)) closedPendingTabs.add(key);
+      }
       if (!tab) return;
       if (event.type === "closed") {
         closedSessions.add(key);
@@ -4177,7 +4200,6 @@ const make = Effect.gen(function* () {
     Effect.repeat(Schedule.spaced(IDLE_SWEEP_INTERVAL)),
     Effect.forkScoped,
   );
-  const environmentId = yield* environment.getEnvironmentId;
   const hostSession = broker
     .connect(
       {
@@ -4222,7 +4244,56 @@ const make = Effect.gen(function* () {
       catch: (cause) => new PreviewClearProfileError({ profileId, cause }),
     });
 
+  const automationPermission: ServerBrowser["Service"]["automationPermission"] = Effect.fn(
+    "ServerBrowser.automationPermission",
+  )(function* ({ threadId, tabId, change }) {
+    const { sessions } = yield* manager.list({ threadId });
+    const openTabs = sessions.filter((session) => session.runtime === "server");
+    if (!openTabs.some((session) => session.tabId === tabId))
+      return yield* new PreviewSessionLookupError({ threadId, tabId });
+
+    const session = yield* mcpSessions.read(threadId);
+    const agentId = session?.browserToolsAvailable
+      ? PreviewAutomationBroker.previewAgentSessionId(environmentId, session)
+      : null;
+    const previous = automationGrants.get(threadId);
+    const current: PreviewAutomationPermission = {
+      mode: previous?.agentId === agentId && previous.tabIds.has(tabId) ? previous.mode : "default",
+      canGrant: agentId !== null,
+    };
+    if (!change || (change.mode !== "default" && agentId === null)) return current;
+
+    let next: typeof previous;
+    if (change.mode !== "default" && agentId !== null) {
+      const targets = openTabs.filter((tab) => change.mode === "all" || tab.tabId === tabId);
+      const assignments = targets.map(({ tabId, automationOwner }) => [
+        tabId,
+        previous?.tabIds.has(tabId) ? previous.agentId : (automationOwner ?? null),
+      ]);
+      if (assignments.some(([, owner]) => owner !== null && owner !== agentId)) {
+        // Confirmation covers the exact agent, target tabs and owners the user was asked about.
+        const confirmation = NodeCrypto.createHash("sha256")
+          .update(encodeAutomationConfirmation([agentId, change.mode, assignments]))
+          .digest("base64url");
+        if (change.confirmation !== confirmation) return { ...current, confirmation };
+      }
+      next = { mode: change.mode, agentId, tabIds: new Set(targets.map((tab) => tab.tabId)) };
+    }
+    if (next) automationGrants.set(threadId, next);
+    else automationGrants.delete(threadId);
+
+    for (const id of new Set([...(previous?.tabIds ?? []), ...(next?.tabIds ?? [])])) {
+      const tab = tabs.get(tabKey(threadId, id));
+      if (!tab) continue;
+      const oldAgentId = tab.control.agentId;
+      tab.control.setAgentGrant(next?.tabIds.has(id) ? next.agentId : null);
+      if (oldAgentId !== tab.control.agentId) broadcastControl(tab);
+    }
+    return { ...current, mode: change.mode };
+  });
+
   return ServerBrowser.of({
+    automationPermission,
     attachViewer,
     clearProfile,
     profileReporter,

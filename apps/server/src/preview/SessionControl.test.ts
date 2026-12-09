@@ -100,6 +100,25 @@ describe("SessionControl", () => {
     expect(events).toEqual(["agent started", "agent finished", "human typed"]);
   });
 
+  it("restores the default assignment without running work queued under the grant", async () => {
+    const control = new SessionControl("original-agent");
+    control.setAgentGrant("new-agent");
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const running = control.agent("new-agent", async () => {
+      started.resolve();
+      await finish.promise;
+    });
+    await started.promise;
+    const queued = expect(control.agent("new-agent", async () => "stale")).rejects.toThrow(
+      BrowserControlInterrupted,
+    );
+    control.setAgentGrant(null);
+    const original = control.agent("original-agent", async () => "restored");
+    finish.resolve();
+    await Promise.all([running, queued, expect(original).resolves.toBe("restored")]);
+  });
+
   it("does not let a second viewer steal, type, release, or disconnect the owner", async () => {
     const control = new SessionControl("agent");
     const takeover = control.take("viewer-a");

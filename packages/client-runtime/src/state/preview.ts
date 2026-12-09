@@ -85,6 +85,12 @@ export function createPreviewEnvironmentAtoms<R, E>(
       scheduler: lifecycleScheduler,
       concurrency: lifecycleConcurrency,
     }),
+    automationPermission: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:preview:automation-permission",
+      tag: WS_METHODS.previewAutomationPermission,
+      scheduler: lifecycleScheduler,
+      concurrency: lifecycleConcurrency,
+    }),
     close: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:preview:close",
       tag: WS_METHODS.previewClose,

@@ -370,6 +370,8 @@ import {
   PreviewReportStatusInput,
   PreviewResizeInput,
   PreviewAdjustInput,
+  PreviewAutomationPermission,
+  PreviewAutomationPermissionInput,
   PreviewSessionSnapshot,
 } from "./preview.ts";
 import {
@@ -603,6 +605,7 @@ export const WS_METHODS = {
   previewOpen: "preview.open",
   previewResize: "preview.resize",
   previewAdjust: "preview.adjust",
+  previewAutomationPermission: "preview.automationPermission",
   previewClose: "preview.close",
   previewList: "preview.list",
   previewClearProfile: "preview.clearProfile",
@@ -2179,6 +2182,12 @@ const WsPreviewAdjustRpc = Rpc.make(WS_METHODS.previewAdjust, {
   error: Schema.Union([PreviewError, EnvironmentAuthorizationError]),
 });
 
+const WsPreviewAutomationPermissionRpc = Rpc.make(WS_METHODS.previewAutomationPermission, {
+  payload: PreviewAutomationPermissionInput,
+  success: PreviewAutomationPermission,
+  error: Schema.Union([PreviewError, EnvironmentAuthorizationError]),
+});
+
 const WsPreviewCloseRpc = Rpc.make(WS_METHODS.previewClose, {
   payload: PreviewCloseInput,
   error: Schema.Union([PreviewError, EnvironmentAuthorizationError]),
@@ -2915,6 +2924,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPreviewOpenRpc,
   WsPreviewResizeRpc,
   WsPreviewAdjustRpc,
+  WsPreviewAutomationPermissionRpc,
   WsPreviewCloseRpc,
   WsPreviewListRpc,
   WsPreviewClearProfileRpc,

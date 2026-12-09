@@ -22800,5 +22800,13 @@
   "fdce7a834dd0dc4e": "Pop out into window",
   "3c308ae0ad70a2b1": "Right-click a thread to open it in its own window.",
   "d5955ff43dc976f4": "Thread pop-out windows",
-  "0419a86dcbff1088": "beta popout pop out detach floating standalone thread window"
+  "0419a86dcbff1088": "beta popout pop out detach floating standalone thread window",
+  "00e366d798c2b80c": "Allow Control",
+  "43ab17957c04137c": "Keep Default Permissions",
+  "8d112070ab408d4e": "Allow This Tab",
+  "96e41f17d180838c": "Allow All Tabs",
+  "6b87702975ab4cdd": "Start an agent session to allow control.",
+  "014956acecee601d": "Another agent session owns one or more of these tabs. Give this chat control instead?",
+  "8d5ca48ebe6aaff5": "Browser tab permissions changed. Try again.",
+  "ae3396d79b7ac774": "Unable to change browser tab permissions"
 }

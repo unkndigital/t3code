@@ -235,6 +235,28 @@ export const PreviewAdjustInput = Schema.Struct({
 });
 export type PreviewAdjustInput = typeof PreviewAdjustInput.Type;
 
+export const PreviewAutomationPermissionMode = Schema.Literals(["default", "tab", "all"]);
+export type PreviewAutomationPermissionMode = typeof PreviewAutomationPermissionMode.Type;
+
+export const PreviewAutomationPermissionInput = Schema.Struct({
+  threadId: ThreadId,
+  tabId: PreviewTabId,
+  change: Schema.optional(
+    Schema.Struct({
+      mode: PreviewAutomationPermissionMode,
+      confirmation: Schema.optional(Schema.String),
+    }),
+  ),
+});
+export type PreviewAutomationPermissionInput = typeof PreviewAutomationPermissionInput.Type;
+
+export const PreviewAutomationPermission = Schema.Struct({
+  mode: PreviewAutomationPermissionMode,
+  canGrant: Schema.Boolean,
+  confirmation: Schema.optional(Schema.String),
+});
+export type PreviewAutomationPermission = typeof PreviewAutomationPermission.Type;
+
 export const PreviewCloseInput = Schema.Struct({
   threadId: ThreadId,
   tabId: Schema.optional(PreviewTabId),

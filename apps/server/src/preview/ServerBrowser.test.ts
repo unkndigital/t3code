@@ -5,6 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { it } from "@effect/vitest";
 import {
@@ -476,6 +477,7 @@ const asSession = (providerSessionId: string) => ({
 const dependencies = Layer.mergeAll(
   Broker.layer,
   Manager.layer,
+  McpProviderSessions.layer,
   Layer.succeed(ServerEnvironment.ServerEnvironment, {
     getEnvironmentId: Effect.succeed(scope.environmentId),
     getDescriptor: Effect.die("unused descriptor"),
@@ -3494,6 +3496,89 @@ it.effect("the tab the desktop shows is visible and picked for agents without a 
           expect.objectContaining({ tabId: shownTab, visible: true }),
         ],
       });
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("grants the chat one tab or all its open tabs, then restores their original owners", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, broker } = yield* ready;
+      const manager = yield* Manager.PreviewManager;
+      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      const current = asSession("current-agent");
+      const threadId = current.thread.threadId;
+      yield* mcpSessions.set({
+        ...current.thread,
+        environmentId: current.environmentId,
+        browserToolsAvailable: true,
+        endpoint: "http://localhost/mcp",
+        authorizationHeader: "Bearer test",
+      });
+      const open = (ownerScope: typeof scope) =>
+        broker.invoke<PreviewAutomationStatus>({
+          scope: ownerScope,
+          operation: "open",
+          input: { reuseExistingTab: false, show: false },
+        });
+      const first = yield* open(scope);
+      const second = yield* open(scope);
+      const target = { threadId, tabId: PreviewTabId.make(first.tabId!) };
+      const otherThread = yield* manager.open({
+        threadId: ThreadId.make("other-thread"),
+        runtime: "server",
+      });
+      const status = (tabId: string, caller = current) =>
+        broker.invoke<PreviewAutomationStatus>({
+          scope: caller,
+          tabId: PreviewTabId.make(tabId),
+          operation: "status",
+          input: {},
+        });
+
+      const proposed = yield* browser.automationPermission({ ...target, change: { mode: "tab" } });
+      expect(proposed).toMatchObject({ mode: "default", confirmation: expect.any(String) });
+      expect((yield* status(target.tabId)).control?.ownedByCaller).toBe(false);
+      expect(
+        yield* browser.automationPermission({
+          ...target,
+          change: { mode: "tab", confirmation: proposed.confirmation! },
+        }),
+      ).toMatchObject({ mode: "tab" });
+      expect((yield* status(target.tabId)).control?.ownedByCaller).toBe(true);
+      expect((yield* status(second.tabId!)).control?.ownedByCaller).toBe(false);
+      const navigate = (caller: typeof scope) =>
+        broker.invoke<void>({
+          scope: caller,
+          tabId: target.tabId,
+          operation: "navigate",
+          input: { url: "http://localhost:5173/synthetic" },
+        });
+      expect(yield* navigate(scope).pipe(Effect.flip)).toMatchObject({ reason: "agentMismatch" });
+      yield* navigate(current);
+
+      const all = yield* browser.automationPermission({ ...target, change: { mode: "all" } });
+      const third = yield* open(scope);
+      const stale = yield* browser.automationPermission({
+        ...target,
+        change: { mode: "all", confirmation: all.confirmation! },
+      });
+      expect(stale.confirmation).not.toBe(all.confirmation);
+      expect((yield* status(second.tabId!)).control?.ownedByCaller).toBe(false);
+      yield* browser.automationPermission({
+        ...target,
+        change: { mode: "all", confirmation: stale.confirmation! },
+      });
+      for (const tab of [first, second, third]) {
+        expect((yield* status(tab.tabId!)).control?.ownedByCaller).toBe(true);
+      }
+      expect((yield* status(otherThread.tabId)).tabId).toBeNull();
+      const openedLater = yield* open(scope);
+      expect((yield* status(openedLater.tabId!)).control?.ownedByCaller).toBe(false);
+
+      yield* browser.automationPermission({ ...target, change: { mode: "default" } });
+      expect((yield* status(target.tabId, scope)).control?.ownedByCaller).toBe(true);
+      expect(yield* navigate(current).pipe(Effect.flip)).toMatchObject({ reason: "agentMismatch" });
     }),
   ).pipe(Effect.provide(layer)),
 );

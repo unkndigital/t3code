@@ -1,6 +1,14 @@
-import type { DesktopPreviewColorScheme } from "@t3tools/contracts";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type {
+  DesktopPreviewColorScheme,
+  PreviewAutomationPermission,
+  PreviewAutomationPermissionMode,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react";
 import { Minus, MoreVertical, Plus as PlusIcon, RotateCcw } from "lucide-react";
+import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import {
@@ -19,6 +27,11 @@ import {
   MenuTrigger,
 } from "~/components/ui/menu";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { toastManager } from "~/components/ui/toast";
+import { requestConfirmDialog } from "~/confirmDialog";
+import { m as resolveMessage } from "~/i18n/messages";
+import { previewEnvironment } from "~/state/preview";
+import { useAtomCommand } from "~/state/use-atom-command";
 
 const COLOR_SCHEME_OPTIONS: ReadonlyArray<{
   value: DesktopPreviewColorScheme;
@@ -53,6 +66,7 @@ interface Props {
   profileName: string | undefined;
   findShortcutLabel?: string | null;
   move?: { readonly label: string; readonly onMove: () => void };
+  automation?: { readonly threadRef: ScopedThreadRef; readonly tabId: string };
 }
 
 const MenuTriggerButton = () => {
@@ -88,13 +102,70 @@ export function PreviewMoreMenu({
   profileName,
   findShortcutLabel,
   move,
+  automation,
 }: Props) {
   const gt = useGT();
   const m = useMessages();
   const zoomLabel = `${Math.round(zoomFactor * 100)}%`;
   const disabled = !enabled;
+  const automationPermission = useAtomCommand(previewEnvironment.automationPermission);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [permission, setPermission] = useState<PreviewAutomationPermission | null>(null);
+  const [changingPermission, setChangingPermission] = useState(false);
+  const changeMenuOpen = async (open: boolean) => {
+    setMenuOpen(open);
+    if (!open || !automation) return;
+    setPermission(null);
+    const { threadRef, tabId } = automation;
+    const result = await automationPermission({
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId, tabId },
+    });
+    if (result._tag === "Success") setPermission(result.value);
+  };
+
+  const changePermission = async (mode: PreviewAutomationPermissionMode) => {
+    if (!automation || changingPermission) return;
+    setMenuOpen(false);
+    setChangingPermission(true);
+    const { threadRef, tabId } = automation;
+    const target = { threadId: threadRef.threadId, tabId };
+    let result = await automationPermission({
+      environmentId: threadRef.environmentId,
+      input: { ...target, change: { mode } },
+    });
+    if (result._tag === "Success" && result.value.confirmation !== undefined) {
+      const confirmed = await requestConfirmDialog(
+        gt`Another agent session owns one or more of these tabs. Give this chat control instead?`,
+        { initialFocus: "cancel" },
+      );
+      if (confirmed) {
+        result = await automationPermission({
+          environmentId: threadRef.environmentId,
+          input: { ...target, change: { mode, confirmation: result.value.confirmation } },
+        });
+        if (result._tag === "Success" && result.value.confirmation !== undefined) {
+          toastManager.add({
+            type: "error",
+            title: gt`Browser tab permissions changed. Try again.`,
+          });
+        }
+      }
+    }
+    if (result._tag === "Success") setPermission(result.value);
+    else {
+      const description = thrownErrorMessage(squashAtomCommandFailure(result), resolveMessage);
+      toastManager.add({
+        type: "error",
+        title: gt`Unable to change browser tab permissions`,
+        ...(description === null ? {} : { description }),
+      });
+    }
+    setChangingPermission(false);
+  };
+
   return (
-    <Menu>
+    <Menu open={menuOpen} onOpenChange={(open) => void changeMenuOpen(open)}>
       <MenuTriggerButton />
       <MenuPopup align="end" sideOffset={6}>
         {actions.find ? (
@@ -119,6 +190,41 @@ export function PreviewMoreMenu({
           </MenuItem>
         ) : null}
         {move ? <MenuItem onClick={move.onMove}>{move.label}</MenuItem> : null}
+        {automation ? (
+          <MenuSub>
+            <MenuSubTrigger disabled={permission === null || changingPermission}>
+              <T>Allow Control</T>
+            </MenuSubTrigger>
+            <MenuSubPopup>
+              <MenuRadioGroup value={permission?.mode ?? "default"}>
+                <MenuRadioItem value="default" onClick={() => void changePermission("default")}>
+                  <T>Keep Default Permissions</T>
+                </MenuRadioItem>
+                <MenuRadioItem
+                  value="tab"
+                  disabled={!permission?.canGrant}
+                  onClick={() => void changePermission("tab")}
+                >
+                  <T>Allow This Tab</T>
+                </MenuRadioItem>
+                <MenuRadioItem
+                  value="all"
+                  disabled={!permission?.canGrant}
+                  onClick={() => void changePermission("all")}
+                >
+                  <T>Allow All Tabs</T>
+                </MenuRadioItem>
+              </MenuRadioGroup>
+              {permission?.canGrant === false ? (
+                <MenuGroup>
+                  <MenuGroupLabel>
+                    <T>Start an agent session to allow control.</T>
+                  </MenuGroupLabel>
+                </MenuGroup>
+              ) : null}
+            </MenuSubPopup>
+          </MenuSub>
+        ) : null}
         <MenuItem onClick={onToggleDeviceToolbar} disabled={disabled}>
           {deviceToolbarVisible ? gt`Hide device toolbar` : gt`Show device toolbar`}
         </MenuItem>

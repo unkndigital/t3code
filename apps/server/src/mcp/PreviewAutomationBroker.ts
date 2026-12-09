@@ -164,8 +164,16 @@ const selectorDiagnosticsFromInput = (
 };
 
 /** Codex/OpenCode share sessions across threads; include thread id to isolate tabs and ownership. */
+export const previewAgentSessionId = (
+  environmentId: string,
+  thread: Pick<
+    McpInvocationContext.McpThreadInvocationScope["thread"],
+    "providerSessionId" | "threadId"
+  >,
+): string => `${environmentId}\u0000${thread.providerSessionId}\u0000${thread.threadId}`;
+
 const hostAssignmentKey = (scope: McpInvocationContext.McpThreadInvocationScope): string =>
-  `${scope.environmentId}\u0000${scope.thread.providerSessionId}\u0000${scope.thread.threadId}`;
+  previewAgentSessionId(scope.environmentId, scope.thread);
 
 const isPreviewTabId = Schema.is(PreviewTabId);
 const decodeControlReason = Schema.decodeUnknownOption(PreviewAutomationControlReason);
