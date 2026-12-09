@@ -781,8 +781,17 @@ const make = Effect.gen(function* () {
   // These grants follow the live preview sessions through CDP and viewer reconnects.
   const automationGrants = new Map<
     ThreadId,
-    { mode: "tab" | "all"; agentId: string; tabIds: Set<string> }
+    { readonly mode: "tab" | "all"; readonly agentId: string | null; readonly tabIds: Set<string> }
   >();
+  const currentBrowserAgentId = (threadId: ThreadId) => {
+    const providerSessionId = mcpSessions.currentBrowserSessionId(threadId);
+    return providerSessionId === null
+      ? null
+      : PreviewAutomationBroker.previewAgentSessionId(environmentId, {
+          providerSessionId,
+          threadId,
+        });
+  };
   const pendingTabs = new Map<
     string,
     { readonly agentId: string | null; promise?: Promise<ServerTab> }
@@ -914,7 +923,7 @@ const make = Effect.gen(function* () {
             ? "you"
             : tab.control.controller !== null
               ? "another-viewer"
-              : tab.control.agentId !== null
+              : tab.control.hasAgentAssignment
                 ? "agent"
                 : "unclaimed",
         generation: tab.control.generation,
@@ -1422,8 +1431,6 @@ const make = Effect.gen(function* () {
     const control = new SessionControl(snapshot.automationOwner ?? null, () =>
       ServerBrowserPage.invalidateRefs(page),
     );
-    const grant = automationGrants.get(ThreadId.make(snapshot.threadId));
-    if (grant?.tabIds.has(snapshot.tabId)) control.setAgentGrant(grant.agentId);
     let pendingFileChooserOffer = Promise.resolve();
     const tab: ServerTab = {
       threadId: ThreadId.make(snapshot.threadId),
@@ -1698,6 +1705,9 @@ const make = Effect.gen(function* () {
     }
     page.on("close", () => dropTab(tab, true));
     page.on("crash", () => reopenCrashedTab(tab));
+    // Permission changes can race tab setup. Read the grant as the tab becomes live.
+    const grant = automationGrants.get(tab.threadId);
+    if (grant?.tabIds.has(tab.tabId)) control.setAgentGrant(grant);
     tabs.set(key, tab);
     reportLiveTabs();
     // Desktop pages and popups navigate on their own and can finish loading before these listeners attach.
@@ -2239,7 +2249,7 @@ const make = Effect.gen(function* () {
   const tabOwner = (tab: ServerTab) =>
     tab.control.controller !== null
       ? ("human" as const)
-      : tab.control.agentId !== null
+      : tab.control.hasAgentAssignment
         ? ("agent" as const)
         : ("unclaimed" as const);
 
@@ -3961,7 +3971,7 @@ const make = Effect.gen(function* () {
           reportLiveTabs();
         }),
     );
-    if (input.canOperate && tab.control.agentId === null && tab.control.controller === null) {
+    if (input.canOperate && !tab.control.hasAgentAssignment && tab.control.controller === null) {
       yield* Effect.promise(() => tab.control.take(viewer.id));
     }
     broadcastControl(tab);
@@ -4252,13 +4262,10 @@ const make = Effect.gen(function* () {
     if (!openTabs.some((session) => session.tabId === tabId))
       return yield* new PreviewSessionLookupError({ threadId, tabId });
 
-    const session = yield* mcpSessions.read(threadId);
-    const agentId = session?.browserToolsAvailable
-      ? PreviewAutomationBroker.previewAgentSessionId(environmentId, session)
-      : null;
+    const agentId = currentBrowserAgentId(threadId);
     const previous = automationGrants.get(threadId);
     const current: PreviewAutomationPermission = {
-      mode: previous?.agentId === agentId && previous.tabIds.has(tabId) ? previous.mode : "default",
+      mode: previous?.tabIds.has(tabId) ? previous.mode : "default",
       canGrant: agentId !== null,
     };
     if (!change || (change.mode !== "default" && agentId === null)) return current;
@@ -4277,7 +4284,14 @@ const make = Effect.gen(function* () {
           .digest("base64url");
         if (change.confirmation !== confirmation) return { ...current, confirmation };
       }
-      next = { mode: change.mode, agentId, tabIds: new Set(targets.map((tab) => tab.tabId)) };
+      next = {
+        mode: change.mode,
+        // Resolve the chat's current credential when the tab checks control, including in its queue.
+        get agentId() {
+          return currentBrowserAgentId(threadId);
+        },
+        tabIds: new Set(targets.map((tab) => tab.tabId)),
+      };
     }
     if (next) automationGrants.set(threadId, next);
     else automationGrants.delete(threadId);
@@ -4285,9 +4299,8 @@ const make = Effect.gen(function* () {
     for (const id of new Set([...(previous?.tabIds ?? []), ...(next?.tabIds ?? [])])) {
       const tab = tabs.get(tabKey(threadId, id));
       if (!tab) continue;
-      const oldAgentId = tab.control.agentId;
-      tab.control.setAgentGrant(next?.tabIds.has(id) ? next.agentId : null);
-      if (oldAgentId !== tab.control.agentId) broadcastControl(tab);
+      tab.control.setAgentGrant(next?.tabIds.has(id) ? next : undefined);
+      broadcastControl(tab);
     }
     return { ...current, mode: change.mode };
   });

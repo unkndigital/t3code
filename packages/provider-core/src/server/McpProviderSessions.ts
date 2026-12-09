@@ -74,6 +74,8 @@ export class McpProviderSessions extends Context.Service<
   {
     readonly set: (config: McpProviderSessionConfig) => Effect.Effect<void>;
     readonly read: (threadId: ThreadId) => Effect.Effect<McpProviderSessionConfig | undefined>;
+    /** Browser input checks this again when queued work starts. */
+    readonly currentBrowserSessionId: (threadId: ThreadId) => string | null;
     readonly clear: (threadId: ThreadId) => Effect.Effect<void>;
     readonly recordHtmlRender: (
       threadId: ThreadId,
@@ -301,6 +303,10 @@ const make = Effect.gen(function* () {
     read: Effect.fn("McpProviderSessions.read")(function (threadId) {
       return Ref.get(sessions).pipe(Effect.map((current) => current.get(threadId)));
     }),
+    currentBrowserSessionId: (threadId) => {
+      const session = Ref.getUnsafe(sessions).get(threadId);
+      return session?.browserToolsAvailable ? session.providerSessionId : null;
+    },
     clear: Effect.fn("McpProviderSessions.clear")(function (threadId) {
       return Ref.update(sessions, (current) => {
         const next = new Map(current);

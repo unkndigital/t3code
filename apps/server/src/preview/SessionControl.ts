@@ -25,7 +25,8 @@ const settle = (work: Promise<unknown>) =>
 /** Reserves control immediately, but drains running work before the new owner can act. */
 export class SessionControl {
   readonly defaultAgentId: string | null;
-  private grantedAgentId: string | null = null;
+  private grant: { readonly agentId: string | null } | undefined;
+  private lastAgentId: string | null;
   private readonly onGenerationChange: () => void;
   private tail: Promise<unknown> = Promise.resolve();
   private latestHuman: {
@@ -40,17 +41,26 @@ export class SessionControl {
 
   constructor(defaultAgentId: string | null, onGenerationChange: () => void = () => {}) {
     this.defaultAgentId = defaultAgentId;
+    this.lastAgentId = defaultAgentId;
     this.onGenerationChange = onGenerationChange;
   }
 
   get agentId() {
-    return this.grantedAgentId ?? this.defaultAgentId;
+    return this.grant === undefined ? this.defaultAgentId : this.grant.agentId;
   }
 
-  setAgentGrant(agentId: string | null) {
-    const previous = this.agentId;
-    this.grantedAgentId = agentId;
-    if (previous === this.agentId) return;
+  get hasAgentAssignment() {
+    return this.grant !== undefined || this.defaultAgentId !== null;
+  }
+
+  setAgentGrant(grant: { readonly agentId: string | null } | undefined) {
+    this.grant = grant;
+    this.refreshAgentEpoch(this.agentId);
+  }
+
+  private refreshAgentEpoch(agentId: string | null) {
+    if (agentId === this.lastAgentId) return;
+    this.lastAgentId = agentId;
     this.epochs.agent++;
     this.onGenerationChange();
   }
@@ -60,6 +70,7 @@ export class SessionControl {
   }
 
   get generation() {
+    this.refreshAgentEpoch(this.agentId);
     return this.epochs.agent;
   }
 
@@ -114,7 +125,7 @@ export class SessionControl {
     const epoch = this.epochs[controller];
     return this.enqueue(async () => {
       this.assertOpen();
-      if (epoch !== this.epochs[controller] || !allowed()) throw new BrowserControlInterrupted();
+      if (!allowed() || epoch !== this.epochs[controller]) throw new BrowserControlInterrupted();
       if (deadlineMs !== undefined && performance.now() >= deadlineMs) {
         throw new DOMException(
           "This browser request expired before it could start.",
@@ -126,7 +137,9 @@ export class SessionControl {
   }
 
   agentMayAct(agentId: string) {
-    return this.agentId === null || this.agentId === agentId;
+    const assigned = this.agentId;
+    this.refreshAgentEpoch(assigned);
+    return assigned === agentId || !this.hasAgentAssignment;
   }
 
   agent<A>(agentId: string, run: () => Promise<A>, deadlineMs?: number) {

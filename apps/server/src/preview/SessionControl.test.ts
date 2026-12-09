@@ -100,24 +100,31 @@ describe("SessionControl", () => {
     expect(events).toEqual(["agent started", "agent finished", "human typed"]);
   });
 
-  it("restores the default assignment without running work queued under the grant", async () => {
-    const control = new SessionControl("original-agent");
-    control.setAgentGrant("new-agent");
-    const started = Promise.withResolvers<void>();
-    const finish = Promise.withResolvers<void>();
-    const running = control.agent("new-agent", async () => {
-      started.resolve();
-      await finish.promise;
-    });
-    await started.promise;
-    const queued = expect(control.agent("new-agent", async () => "stale")).rejects.toThrow(
-      BrowserControlInterrupted,
-    );
-    control.setAgentGrant(null);
-    const original = control.agent("original-agent", async () => "restored");
-    finish.resolve();
-    await Promise.all([running, queued, expect(original).resolves.toBe("restored")]);
-  });
+  it.each(["switch agents", "restore defaults"] as const)(
+    "drops work queued under the grant when you %s",
+    async (change) => {
+      const control = new SessionControl("original-agent");
+      const grant = { agentId: "current-agent" };
+      control.setAgentGrant(grant);
+      const started = Promise.withResolvers<void>();
+      const finish = Promise.withResolvers<void>();
+      const running = control.agent("current-agent", async () => {
+        started.resolve();
+        await finish.promise;
+      });
+      await started.promise;
+      const queued = expect(control.agent("current-agent", async () => "stale")).rejects.toThrow(
+        BrowserControlInterrupted,
+      );
+      // Let the queue see the change before the new owner calls into the tab.
+      if (change === "switch agents") grant.agentId = "next-agent";
+      else control.setAgentGrant(undefined);
+      finish.resolve();
+      await Promise.all([running, queued]);
+      const nextAgent = change === "switch agents" ? "next-agent" : "original-agent";
+      await expect(control.agent(nextAgent, async () => "ready")).resolves.toBe("ready");
+    },
+  );
 
   it("does not let a second viewer steal, type, release, or disconnect the owner", async () => {
     const control = new SessionControl("agent");
