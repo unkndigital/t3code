@@ -778,11 +778,16 @@ const make = Effect.gen(function* () {
   const launchersDir = NodePath.join(config.stateDir, "server-browser", "launchers");
 
   const tabs = new Map<string, ServerTab>();
+  type AutomationGrant =
+    | { readonly mode: "tab"; readonly agentId: string | null; readonly tabIds: Set<string> }
+    | { readonly mode: "all"; readonly agentId: string | null };
   // These grants follow the live preview sessions through CDP and viewer reconnects.
-  const automationGrants = new Map<
-    ThreadId,
-    { readonly mode: "tab" | "all"; readonly agentId: string | null; readonly tabIds: Set<string> }
-  >();
+  const automationGrants = new Map<ThreadId, AutomationGrant>();
+  const grantAppliesToTab = (
+    grant: AutomationGrant | undefined,
+    tabId: string,
+  ): grant is AutomationGrant =>
+    grant !== undefined && (grant.mode === "all" || grant.tabIds.has(tabId));
   const currentBrowserAgentId = (threadId: ThreadId) => {
     const providerSessionId = mcpSessions.currentBrowserSessionId(threadId);
     return providerSessionId === null
@@ -1705,9 +1710,9 @@ const make = Effect.gen(function* () {
     }
     page.on("close", () => dropTab(tab, true));
     page.on("crash", () => reopenCrashedTab(tab));
-    // Permission changes can race tab setup. Read the grant as the tab becomes live.
+    // Permission changes can race tab setup, and "all" grants also cover tabs opened later.
     const grant = automationGrants.get(tab.threadId);
-    if (grant?.tabIds.has(tab.tabId)) control.setAgentGrant(grant);
+    if (grantAppliesToTab(grant, tab.tabId)) control.setAgentGrant(grant);
     tabs.set(key, tab);
     reportLiveTabs();
     // Desktop pages and popups navigate on their own and can finish loading before these listeners attach.
@@ -3022,7 +3027,16 @@ const make = Effect.gen(function* () {
             : undefined;
         const navigationTimeout = Math.min(request.timeoutMs, NAVIGATION_TIMEOUT_MS);
         const profileId = existing ? undefined : resolveOpenProfile(open.profileId);
-        if (!existing) closeIdleAgentTabs();
+        if (!existing) {
+          const grant = automationGrants.get(ThreadId.make(request.threadId));
+          if (grant?.mode === "all" && grant.agentId !== request.agentSessionId) {
+            throw new BrowserControlInterrupted({
+              message: "This browser tab belongs to another agent session.",
+              reason: "agentMismatch",
+            });
+          }
+          closeIdleAgentTabs();
+        }
         const tab =
           existing ??
           (await runPromise(
@@ -3430,7 +3444,7 @@ const make = Effect.gen(function* () {
       if (event.type === "closed") {
         const threadId = ThreadId.make(event.threadId);
         const grant = automationGrants.get(threadId);
-        if (grant?.tabIds.delete(event.tabId) && grant.tabIds.size === 0)
+        if (grant?.mode === "tab" && grant.tabIds.delete(event.tabId) && grant.tabIds.size === 0)
           automationGrants.delete(threadId);
         if (!tab && pendingTabs.has(key)) closedPendingTabs.add(key);
       }
@@ -4265,17 +4279,17 @@ const make = Effect.gen(function* () {
     const agentId = currentBrowserAgentId(threadId);
     const previous = automationGrants.get(threadId);
     const current: PreviewAutomationPermission = {
-      mode: previous?.tabIds.has(tabId) ? previous.mode : "default",
+      mode: grantAppliesToTab(previous, tabId) ? previous.mode : "default",
       canGrant: agentId !== null,
     };
     if (!change || (change.mode !== "default" && agentId === null)) return current;
 
-    let next: typeof previous;
+    let next: AutomationGrant | undefined;
     if (change.mode !== "default" && agentId !== null) {
       const targets = openTabs.filter((tab) => change.mode === "all" || tab.tabId === tabId);
       const assignments = targets.map(({ tabId, automationOwner }) => [
         tabId,
-        previous?.tabIds.has(tabId) ? previous.agentId : (automationOwner ?? null),
+        grantAppliesToTab(previous, tabId) ? previous.agentId : (automationOwner ?? null),
       ]);
       if (assignments.some(([, owner]) => owner !== null && owner !== agentId)) {
         // Confirmation covers the exact agent, target tabs and owners the user was asked about.
@@ -4284,22 +4298,39 @@ const make = Effect.gen(function* () {
           .digest("base64url");
         if (change.confirmation !== confirmation) return { ...current, confirmation };
       }
-      next = {
-        mode: change.mode,
-        // Resolve the chat's current credential when the tab checks control, including in its queue.
-        get agentId() {
-          return currentBrowserAgentId(threadId);
-        },
-        tabIds: new Set(targets.map((tab) => tab.tabId)),
-      };
+      // Resolve the chat's current credential when the tab checks control, including in its queue.
+      next =
+        change.mode === "all"
+          ? {
+              mode: "all",
+              get agentId() {
+                return currentBrowserAgentId(threadId);
+              },
+            }
+          : {
+              mode: "tab",
+              get agentId() {
+                return currentBrowserAgentId(threadId);
+              },
+              tabIds: new Set([tabId]),
+            };
     }
     if (next) automationGrants.set(threadId, next);
     else automationGrants.delete(threadId);
 
-    for (const id of new Set([...(previous?.tabIds ?? []), ...(next?.tabIds ?? [])])) {
+    const affectedTabIds = new Set<string>();
+    if (previous?.mode === "all" || next?.mode === "all") {
+      for (const tab of tabs.values()) {
+        if (tab.threadId === threadId) affectedTabIds.add(tab.tabId);
+      }
+    } else {
+      for (const id of previous?.tabIds ?? []) affectedTabIds.add(id);
+      for (const id of next?.tabIds ?? []) affectedTabIds.add(id);
+    }
+    for (const id of affectedTabIds) {
       const tab = tabs.get(tabKey(threadId, id));
       if (!tab) continue;
-      tab.control.setAgentGrant(next?.tabIds.has(id) ? next : undefined);
+      tab.control.setAgentGrant(grantAppliesToTab(next, id) ? next : undefined);
       broadcastControl(tab);
     }
     return { ...current, mode: change.mode };

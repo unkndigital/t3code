@@ -3590,20 +3590,36 @@ it.effect("keeps browser grants across agent switches until defaults are restore
         ...target,
         change: { mode: "all", confirmation: stale.confirmation! },
       });
-      const openedLater = yield* open(scope);
+      expect(yield* open(scope).pipe(Effect.flip)).toMatchObject({ reason: "agentMismatch" });
+      const openedByNext = yield* open(next);
+      const openedByUser = yield* manager.open({ threadId, runtime: "server" });
+      yield* browser.attachViewer(viewerInput(openedByUser.tabId, true));
       yield* setSession(latest);
       expect(yield* browser.automationPermission(target)).toMatchObject({ mode: "all" });
-      for (const tab of [first, second, third]) {
-        expect((yield* status(tab.tabId!, latest)).control?.ownedByCaller).toBe(true);
-        expect((yield* status(tab.tabId!, next)).control?.ownedByCaller).toBe(false);
+      expect(
+        yield* browser.automationPermission({
+          threadId,
+          tabId: PreviewTabId.make(openedByUser.tabId),
+        }),
+      ).toMatchObject({ mode: "all" });
+      for (const tabId of [
+        first.tabId!,
+        second.tabId!,
+        third.tabId!,
+        openedByNext.tabId!,
+        openedByUser.tabId,
+      ]) {
+        expect((yield* status(tabId, latest)).control?.ownedByCaller).toBe(true);
+        expect((yield* status(tabId, next)).control?.ownedByCaller).toBe(false);
       }
       expect(yield* navigate(next).pipe(Effect.flip)).toMatchObject({ reason: "agentMismatch" });
       yield* navigate(latest);
       expect((yield* status(otherThread.tabId, latest)).tabId).toBeNull();
-      expect((yield* status(openedLater.tabId!, latest)).control?.ownedByCaller).toBe(false);
 
       yield* browser.automationPermission({ ...target, change: { mode: "default" } });
       expect((yield* status(target.tabId, scope)).control?.ownedByCaller).toBe(true);
+      expect((yield* status(openedByNext.tabId!, next)).control?.ownedByCaller).toBe(true);
+      expect((yield* status(openedByNext.tabId!, latest)).control?.ownedByCaller).toBe(false);
       expect(yield* navigate(latest).pipe(Effect.flip)).toMatchObject({
         reason: "agentMismatch",
       });
