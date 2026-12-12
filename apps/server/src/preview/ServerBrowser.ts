@@ -801,7 +801,7 @@ const make = Effect.gen(function* () {
     const { threadId, tabId, control } = tab;
     const policy = policyFor(threadId, tabId);
     const decision = policy?.mode === "ask" ? policy.decisions[tabId] : undefined;
-    // A missing decision blocks even an otherwise unclaimed tab. Resolve the active credential
+    // A missing decision blocks actions even on an unclaimed tab. Resolve the active credential
     // at execution time so a queued operation cannot follow a handoff to a different agent.
     control.setAgentGrant(
       policy && {
@@ -817,7 +817,7 @@ const make = Effect.gen(function* () {
       },
     );
     if (policy?.mode === "ask" && control.agentId === null) {
-      // A previously started recording must not capture frames while access is blocked.
+      // Stop recording when the agent loses control, even though snapshots remain available.
       const recording = tab.recording;
       if (recording) {
         tab.recording = null;
@@ -2493,35 +2493,6 @@ const make = Effect.gen(function* () {
         ...profileStatus(),
       };
     }
-    const tabList = () =>
-      [...tabs.values()]
-        .filter((candidate) => candidate.threadId === tab.threadId)
-        .map((candidate) =>
-          blocked(candidate, agentSessionId)
-            ? { tabId: candidate.tabId, url: null, ownedByCaller: false }
-            : {
-                tabId: candidate.tabId,
-                url: statusUrlOf(candidate),
-                ...(candidate.openerTabId === undefined
-                  ? {}
-                  : { openerTabId: candidate.openerTabId }),
-                owner: tabOwner(candidate),
-                ownedByCaller: candidate.control.agentId === agentSessionId,
-                visible: isVisible(candidate),
-                ...(candidate.profileId === undefined ? {} : { profileId: candidate.profileId }),
-              },
-        );
-    const restricted = () => ({
-      available: true,
-      visible: isVisible(tab),
-      tabId: tab.tabId,
-      url: null,
-      title: null,
-      loading: false,
-      tabs: tabList(),
-      ...profileStatus(),
-    });
-    if (blocked(tab, agentSessionId)) return restricted();
     const loadError = loadErrorOf(tab);
     const statusUrl = statusUrlOf(tab, loadError);
     const [viewport, title] = await Promise.all([
@@ -2536,7 +2507,6 @@ const make = Effect.gen(function* () {
             () => "",
           ).then((title) => title || null),
     ]);
-    if (blocked(tab, agentSessionId)) return restricted();
     const visible = isVisible(tab);
     return {
       available: true,
@@ -2559,7 +2529,17 @@ const make = Effect.gen(function* () {
         : null,
       viewportSetting: tab.setting,
       ...(viewport ? { viewport } : {}),
-      tabs: tabList(),
+      tabs: [...tabs.values()]
+        .filter((candidate) => candidate.threadId === tab.threadId)
+        .map((candidate) => ({
+          tabId: candidate.tabId,
+          url: statusUrlOf(candidate),
+          ...(candidate.openerTabId === undefined ? {} : { openerTabId: candidate.openerTabId }),
+          owner: tabOwner(candidate),
+          ownedByCaller: candidate.control.agentId === agentSessionId,
+          visible: isVisible(candidate),
+          ...(candidate.profileId === undefined ? {} : { profileId: candidate.profileId }),
+        })),
       ...profileStatus(),
       downloads: tab.downloads.map(({ fileName, path, sizeBytes, url, completedAt }) => ({
         fileName,
@@ -3037,8 +3017,8 @@ const make = Effect.gen(function* () {
     );
     throw new BrowserControlInterrupted({
       message: requested
-        ? "Waiting for approval in the Browser panel. Retry after approval."
-        : "Access to this tab is blocked in the Browser panel.",
+        ? "You can read this tab. Wait for control approval in the Browser panel before retrying."
+        : "You can read this tab, but the Browser panel blocks agent control.",
       reason: "agentMismatch",
     });
   };
@@ -3244,8 +3224,9 @@ const make = Effect.gen(function* () {
     }
     const tab = await requireTab(request);
     const agentSessionId = request.agentSessionId!;
-    if (blocked(tab, agentSessionId)) await checkAccess(tab, agentSessionId);
-    if (!READ_OPERATIONS.has(request.operation) && !tab.control.agentMayAct(agentSessionId))
+    const readOnly = READ_OPERATIONS.has(request.operation);
+    if (!readOnly && blocked(tab, agentSessionId)) await checkAccess(tab, agentSessionId);
+    if (!readOnly && !tab.control.agentMayAct(agentSessionId))
       throw new BrowserControlInterrupted({
         message:
           "This tab belongs to another agent session. You can read it, but open your own tab to act.",
@@ -3284,7 +3265,7 @@ const make = Effect.gen(function* () {
       await resolveDialog(tab, { accept, promptText, authChallengeId });
       return statusWithTitle(tab, request.agentSessionId);
     }
-    if (READ_OPERATIONS.has(request.operation) && !tab.control.agentCanActNow(agentSessionId)) {
+    if (readOnly && !tab.control.agentCanActNow(agentSessionId)) {
       return tab.control.observe(async () => {
         if (tab.dialog)
           throw new BrowserControlInterrupted({
@@ -3304,7 +3285,7 @@ const make = Effect.gen(function* () {
             reason: "dialogPending",
           });
         const generation = tab.control.generation;
-        tab.agentOperating = !READ_OPERATIONS.has(request.operation);
+        tab.agentOperating = !readOnly;
         updateFileChooserInterception(tab);
         try {
           return await executeTabOperation(tab, request, deadlineMs);

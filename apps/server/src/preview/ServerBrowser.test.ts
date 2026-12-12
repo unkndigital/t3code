@@ -3554,10 +3554,10 @@ it.effect("keeps browser grants across agent switches until defaults are restore
       ).toMatchObject({ mode: "tab" });
       expect((yield* status(target.tabId)).control?.ownedByCaller).toBe(true);
       expect((yield* status(second.tabId!)).control?.ownedByCaller).toBe(false);
-      const navigate = (caller: typeof scope) =>
+      const navigate = (caller: typeof scope, tabId = target.tabId) =>
         broker.invoke<void>({
           scope: caller,
-          tabId: target.tabId,
+          tabId,
           operation: "navigate",
           input: { url: "http://localhost:5173/synthetic" },
         });
@@ -3617,15 +3617,17 @@ it.effect("keeps browser grants across agent switches until defaults are restore
       expect((yield* status(otherThread.tabId, latest)).tabId).toBeNull();
 
       yield* browser.automationPermission({ ...target, change: { mode: "ask" } });
-      const read = (caller: typeof scope) =>
+      const read = (caller: typeof scope, tabId = target.tabId) =>
         broker.invoke<PreviewAutomationSnapshot>({
           scope: caller,
           operation: "snapshot",
-          tabId: target.tabId,
+          tabId,
           input: {},
         });
-      expect(yield* status(target.tabId, latest)).toMatchObject({ url: null, title: null });
-      expect(yield* read(latest).pipe(Effect.flip)).toMatchObject({ reason: "agentMismatch" });
+      const page = { url: "http://localhost:5173/synthetic", title: "test page" };
+      expect(yield* status(target.tabId, latest)).toMatchObject(page);
+      expect((yield* read(latest)).accessibilityTree).toContain("delete");
+      expect(yield* navigate(latest).pipe(Effect.flip)).toMatchObject({ reason: "agentMismatch" });
       expect(yield* navigate(scope).pipe(Effect.flip)).toMatchObject({ reason: "agentMismatch" });
       const fresh = yield* manager.open({ threadId, runtime: "server" });
       const viewer = yield* browser.attachViewer(viewerInput(fresh.tabId, true));
@@ -3636,16 +3638,10 @@ it.effect("keeps browser grants across agent switches until defaults are restore
       expect(yield* Queue.takeAll(viewer.output)).toContainEqual(
         expect.objectContaining({ _tag: "control", controller: "unclaimed" }),
       );
-      expect(
-        yield* broker
-          .invoke<PreviewAutomationSnapshot>({
-            scope: latest,
-            operation: "snapshot",
-            tabId: fresh.tabId,
-            input: {},
-          })
-          .pipe(Effect.flip),
-      ).toMatchObject({ reason: "agentMismatch" });
+      expect((yield* read(latest, fresh.tabId)).accessibilityTree).toContain("delete");
+      expect(yield* navigate(latest, fresh.tabId).pipe(Effect.flip)).toMatchObject({
+        reason: "agentMismatch",
+      });
       expect(yield* browser.automationPermission({ threadId, tabId: fresh.tabId })).toMatchObject({
         mode: "ask",
       });
@@ -3661,6 +3657,8 @@ it.effect("keeps browser grants across agent switches until defaults are restore
       expect(yield* navigate(latest).pipe(Effect.flip)).toMatchObject({ reason: "agentMismatch" });
       const priorRequest = getRequest();
       expect(priorRequest).toBeDefined();
+      expect((yield* read(latest)).accessibilityTree).toContain("delete");
+      expect(getRequest()).toBe(priorRequest);
       yield* setSession(current);
       expect(
         yield* browser.automationPermission({
@@ -3679,16 +3677,41 @@ it.effect("keeps browser grants across agent switches until defaults are restore
         change: { ...approval, confirmation: warning.confirmation! },
       });
       yield* navigate(current);
-      expect(
-        (yield* status(target.tabId, current)).tabs?.find((t) => t.tabId === second.tabId)?.url,
-      ).toBeNull();
       yield* setSession(next);
-      expect(yield* read(next).pipe(Effect.flip)).toMatchObject({ reason: "agentMismatch" });
+      expect((yield* read(next)).accessibilityTree).toContain("delete");
+      expect(getRequest()).toBeUndefined();
+      expect(yield* navigate(next).pipe(Effect.flip)).toMatchObject({ reason: "agentMismatch" });
+      const nextRequest = getRequest();
+      expect(nextRequest).toBeDefined();
       yield* browser.automationPermission({
         ...target,
-        change: { mode: "ask", decision: "deny", requestId: getRequest()! },
+        change: { mode: "ask", decision: "deny", requestId: nextRequest! },
       });
-      expect(yield* read(next).pipe(Effect.flip)).toMatchObject({ reason: "agentMismatch" });
+      expect(yield* status(target.tabId, next)).toMatchObject({
+        ...page,
+        control: { ownedByCaller: false },
+      });
+      expect((yield* status(second.tabId!, next)).tabs).toContainEqual(
+        expect.objectContaining({ tabId: target.tabId, url: page.url, ownedByCaller: false }),
+      );
+      expect((yield* read(next)).accessibilityTree).toContain("delete");
+      yield* broker.invoke({
+        scope: next,
+        tabId: target.tabId,
+        operation: "waitFor",
+        input: { urlIncludes: "synthetic" },
+      });
+      expect(yield* navigate(next).pipe(Effect.flip)).toMatchObject({ reason: "agentMismatch" });
+      expect(
+        yield* broker
+          .invoke<string>({
+            scope: next,
+            tabId: target.tabId,
+            operation: "evaluate",
+            input: { expression: "document.title" },
+          })
+          .pipe(Effect.flip),
+      ).toMatchObject({ reason: "agentMismatch" });
       expect(getRequest()).toBeUndefined();
       const allow = yield* browser.automationPermission({
         ...target,

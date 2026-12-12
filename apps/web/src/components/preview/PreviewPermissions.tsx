@@ -128,7 +128,9 @@ export function PreviewPermissionNotice({
       {policy.mode === "all" ? (
         <>
           <span className="min-w-0 flex-1">
-            <T>Allow All Tabs is on. Current and future agents in this chat can access this tab.</T>
+            <T>
+              Allow All Tabs is on. Current and future agents in this chat can control this tab.
+            </T>
           </span>
           <Button
             size="icon-xs"
@@ -142,7 +144,7 @@ export function PreviewPermissionNotice({
       ) : requestId ? (
         <>
           <span className="min-w-36 flex-1">
-            <T>Allow the requesting agent to access this tab for this session?</T>
+            <T>Allow the requesting agent to control this tab for this session?</T>
           </span>
           <Button size="xs" variant="outline" disabled={busy} onClick={() => choose("deny")}>
             <T>Deny</T>
@@ -155,10 +157,10 @@ export function PreviewPermissionNotice({
         <>
           <span className="min-w-36 flex-1">
             {decision.access === "allow"
-              ? gt`This chat can access this tab.`
+              ? gt`Agents in this chat can control this tab.`
               : decision.access === "deny"
-                ? gt`Agent access denied for this tab.`
-                : gt`Each agent session needs your approval for this tab.`}
+                ? gt`Agents can only read this tab.`
+                : gt`Each agent session needs your approval to control this tab.`}
           </span>
           <Button size="xs" variant="ghost" disabled={busy} onClick={() => choose(undefined)}>
             <T>Change</T>
@@ -167,7 +169,9 @@ export function PreviewPermissionNotice({
       ) : (
         <>
           <span className="min-w-40 flex-1">
-            <T>Can current and future agents in this chat access this tab?</T>
+            <T>
+              Agents can read this tab. Allow current and future agents in this chat to control it?
+            </T>
           </span>
           <div className="flex flex-wrap gap-1.5">
             <Button size="xs" variant="outline" disabled={busy} onClick={() => choose("deny")}>
