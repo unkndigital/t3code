@@ -1,4 +1,5 @@
 import {
+  type PreviewAutomationPolicy,
   type PreviewCloseInput,
   type PreviewEvent,
   type PreviewError,
@@ -65,6 +66,12 @@ export class PreviewManager extends Context.Service<
     readonly registerBeforeClose: (
       handler: (snapshots: ReadonlyArray<PreviewSessionSnapshot>) => Effect.Effect<void>,
     ) => Effect.Effect<void, never, Scope.Scope>;
+    readonly automation: Effect.Effect<ReadonlyMap<string, PreviewAutomationPolicy>>;
+    readonly setAutomation: (
+      threadId: string,
+      tabId: string,
+      policy: PreviewAutomationPolicy | undefined,
+    ) => Effect.Effect<void>;
     readonly list: (input: PreviewListInput) => Effect.Effect<PreviewListResult>;
     readonly events: Stream.Stream<PreviewEvent>;
     readonly subscribeEvents: Effect.Effect<PubSub.Subscription<PreviewEvent>, never, Scope.Scope>;
@@ -453,10 +460,36 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     },
   );
 
+  // The chat policy outlives its last tab. Publish it on the same revision clock as tab changes.
+  const policies = new Map<string, PreviewAutomationPolicy>();
+  const setAutomation: PreviewManager["Service"]["setAutomation"] = Effect.fn(
+    "PreviewManager.setAutomation",
+  )(function* (threadId, tabId, policy) {
+    const createdAt = yield* currentIsoTimestamp;
+    yield* SynchronizedRef.modifyEffect(stateRef, (state) => {
+      const revision = state.revision + 1;
+      if (policy) policies.set(threadId, policy);
+      else policies.delete(threadId);
+      return Effect.as(
+        PubSub.publish(eventsPubSub, {
+          type: "automation",
+          automation: policy ?? null,
+          threadId,
+          tabId,
+          createdAt,
+          serverEpoch,
+          revision,
+        }),
+        [undefined, { ...state, revision }] as const,
+      );
+    });
+  });
+
   const list: PreviewManager["Service"]["list"] = Effect.fn("PreviewManager.list")(
     function* (input) {
       return yield* SynchronizedRef.get(stateRef).pipe(
         Effect.map((state): PreviewListResult => ({
+          ...(policies.has(input.threadId) ? { automation: policies.get(input.threadId)! } : {}),
           sessions: sessionsForThread(state, input.threadId)
             .map((s) => s.snapshot)
             .toSorted((a, b) => a.updatedAt.localeCompare(b.updatedAt)),
@@ -508,6 +541,8 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     adjust,
     close,
     registerBeforeClose,
+    automation: Effect.succeed(policies),
+    setAutomation,
     list,
     events,
     subscribeEvents: PubSub.subscribe(eventsPubSub),

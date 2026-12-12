@@ -235,8 +235,24 @@ export const PreviewAdjustInput = Schema.Struct({
 });
 export type PreviewAdjustInput = typeof PreviewAdjustInput.Type;
 
-export const PreviewAutomationPermissionMode = Schema.Literals(["default", "tab", "all"]);
+export const PreviewAutomationPermissionMode = Schema.Literals(["default", "tab", "all", "ask"]);
 export type PreviewAutomationPermissionMode = typeof PreviewAutomationPermissionMode.Type;
+
+export const PreviewAutomationPolicy = Schema.Union([
+  Schema.Struct({ mode: Schema.Literal("all") }),
+  Schema.Struct({ mode: Schema.Literal("tab"), tabId: PreviewTabId }),
+  Schema.Struct({
+    mode: Schema.Literal("ask"),
+    decisions: Schema.Record(
+      PreviewTabId,
+      Schema.Struct({
+        access: Schema.Literals(["allow", "request", "deny"]),
+        requestId: Schema.optional(TrimmedNonEmptyString),
+      }),
+    ),
+  }),
+]);
+export type PreviewAutomationPolicy = typeof PreviewAutomationPolicy.Type;
 
 export const PreviewAutomationPermissionInput = Schema.Struct({
   threadId: ThreadId,
@@ -244,6 +260,8 @@ export const PreviewAutomationPermissionInput = Schema.Struct({
   change: Schema.optional(
     Schema.Struct({
       mode: PreviewAutomationPermissionMode,
+      decision: Schema.optional(Schema.Literals(["allow", "request", "deny", "approve"])),
+      requestId: Schema.optional(TrimmedNonEmptyString),
       confirmation: Schema.optional(Schema.String),
     }),
   ),
@@ -253,6 +271,7 @@ export type PreviewAutomationPermissionInput = typeof PreviewAutomationPermissio
 export const PreviewAutomationPermission = Schema.Struct({
   mode: PreviewAutomationPermissionMode,
   canGrant: Schema.Boolean,
+  stale: Schema.optional(Schema.Boolean),
   confirmation: Schema.optional(Schema.String),
 });
 export type PreviewAutomationPermission = typeof PreviewAutomationPermission.Type;
@@ -287,6 +306,7 @@ export const PreviewListInput = Schema.Struct({
 export type PreviewListInput = typeof PreviewListInput.Type;
 
 export const PreviewListResult = Schema.Struct({
+  automation: Schema.optional(PreviewAutomationPolicy),
   sessions: Schema.Array(PreviewSessionSnapshot),
   /** Identifies the current server process so revision resets are safe. */
   serverEpoch: TrimmedNonEmptyString,
@@ -346,6 +366,11 @@ const PreviewClosedEvent = Schema.Struct({
 });
 
 export const PreviewEvent = Schema.Union([
+  Schema.Struct({
+    ...PreviewEventBaseSchema.fields,
+    type: Schema.Literal("automation"),
+    automation: Schema.NullOr(PreviewAutomationPolicy),
+  }),
   PreviewOpenedEvent,
   PreviewNavigatedEvent,
   PreviewResizedEvent,

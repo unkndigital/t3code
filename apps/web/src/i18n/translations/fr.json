@@ -23205,5 +23205,21 @@
   "6b87702975ab4cdd": "Démarrez une session d’agent pour autoriser le contrôle.",
   "014956acecee601d": "Une autre session d’agent contrôle déjà un ou plusieurs de ces onglets. Donner le contrôle à cette conversation ?",
   "8d5ca48ebe6aaff5": "Les autorisations des onglets du navigateur ont changé. Réessayez.",
-  "ae3396d79b7ac774": "Impossible de modifier les autorisations des onglets du navigateur"
+  "ae3396d79b7ac774": "Impossible de modifier les autorisations des onglets du navigateur",
+  "3bb07058aa265e34": "Toujours demander",
+  "e871819d19ec3228": "Examiner la demande d’accès",
+  "e87099342fb219d1": "Autoriser tous les onglets",
+  "0d0eff129998467c": "Un onglet autorisé",
+  "045aeead9b85a786": "Toujours demander",
+  "d9f382fb527998f6": ["Contrôle du navigateur : ", ["label"]],
+  "ff32dc4db5baa7ac": "Fermer le rappel",
+  "222449f4178890fa": "Ce chat a accès à cet onglet.",
+  "49c32f990263c549": "Accès des agents à cet onglet refusé.",
+  "80eb84e0057fe36c": "Chaque session d’agent nécessite votre accord pour accéder à cet onglet.",
+  "306a27603abdd0a0": "L’accès à tous les onglets est activé. Les agents actuels et futurs de ce chat peuvent accéder à cet onglet.",
+  "4cfe9e33d66837cf": "Autoriser l’agent qui le demande à accéder à cet onglet pour cette session ?",
+  "8536c096408c9e01": "Modifier",
+  "f809848da9dd9c58": "Les agents actuels et futurs de ce chat peuvent-ils accéder à cet onglet ?",
+  "bef29b710e782dda": "Exiger une autorisation",
+  "c9e1617f9f1f4818": "Autoriser le chat"
 }

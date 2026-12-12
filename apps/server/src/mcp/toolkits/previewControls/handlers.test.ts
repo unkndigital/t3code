@@ -79,6 +79,12 @@ it.effect.each([
         ),
       ),
     );
+    const protectedTab = yield* manager.open({
+      threadId,
+      runtime: "server",
+      url: "http://localhost:3000/private",
+    });
+    yield* manager.setAutomation(threadId, protectedTab.tabId, { mode: "ask", decisions: {} });
     const listed = yield* toolkit
       .handle("t3_preview_list", {})
       .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(layerDependencies));
@@ -88,7 +94,7 @@ it.effect.each([
     if (projectAccess) {
       expect(listed.at(-1)?.result).toMatchObject({ sessions: [tab], nextCursor: null });
       expect(closed.at(-1)?.result).toEqual({});
-      expect((yield* manager.list({ threadId })).sessions).toEqual([]);
+      expect((yield* manager.list({ threadId })).sessions).toEqual([protectedTab]);
     } else {
       for (const result of [listed, closed]) {
         expect(result.at(-1)?.result).toMatchObject({
@@ -97,7 +103,7 @@ it.effect.each([
           threadId,
         });
       }
-      expect((yield* manager.list({ threadId })).sessions).toEqual([tab]);
+      expect((yield* manager.list({ threadId })).sessions).toEqual([tab, protectedTab]);
     }
   }),
 );

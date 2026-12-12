@@ -46,7 +46,7 @@ const emptyTabsAtom = Atom.make(EMPTY_TABS).pipe(Atom.withLabel("nitro-preview-t
 const MAX_REPLAY_EVENTS = 200;
 
 function applyEvent(current: ThreadPreviewTabs, event: PreviewEvent): ThreadPreviewTabs {
-  if (event.revision <= current.revision) return current;
+  if (event.revision <= current.revision || event.type === "automation") return current;
   const index = current.sessions.findIndex((session) => session.tabId === event.tabId);
   const sessions = [...current.sessions];
   if (event.type === "closed") {

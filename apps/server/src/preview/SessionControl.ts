@@ -54,12 +54,15 @@ export class SessionControl {
   }
 
   setAgentGrant(grant: { readonly agentId: string | null } | undefined) {
+    // Both an unclaimed tab and a blocked tab have a null agent ID. Switching between
+    // them must invalidate queued work even if access is restored before the queue drains.
+    const wasAssigned = this.hasAgentAssignment;
     this.grant = grant;
-    this.refreshAgentEpoch(this.agentId);
+    this.refreshAgentEpoch(this.agentId, wasAssigned !== this.hasAgentAssignment);
   }
 
-  private refreshAgentEpoch(agentId: string | null) {
-    if (agentId === this.lastAgentId) return;
+  private refreshAgentEpoch(agentId: string | null, assignmentChanged = false) {
+    if (!assignmentChanged && agentId === this.lastAgentId) return;
     this.lastAgentId = agentId;
     this.epochs.agent++;
     this.onGenerationChange();

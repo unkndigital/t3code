@@ -1,6 +1,7 @@
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
+  type PreviewAutomationPolicy,
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -50,6 +51,7 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
+import { PreviewPermissionIndicator } from "../preview/PreviewPermissions";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
@@ -57,6 +59,8 @@ interface ChatHeaderProps {
   activeThreadId: ThreadId;
   activeThreadTitle: string;
   activeThreadLinkOrigin?: string | null | undefined;
+  browserPolicy?: PreviewAutomationPolicy | undefined;
+  browserTabId?: string | null;
   isServerThread: boolean;
   activeProject: EnvironmentProject | null;
   parentThreadLink: { threadId: ThreadId; title: string } | null;
@@ -82,6 +86,8 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadId,
   activeThreadTitle,
   activeThreadLinkOrigin,
+  browserPolicy,
+  browserTabId,
   isServerThread,
   activeProject,
   parentThreadLink,
@@ -427,6 +433,13 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {browserPolicy ? (
+        <PreviewPermissionIndicator
+          threadRef={activeThreadRef}
+          policy={browserPolicy}
+          activeTabId={browserTabId ?? null}
+        />
+      ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );

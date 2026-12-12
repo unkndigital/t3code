@@ -22808,5 +22808,21 @@
   "6b87702975ab4cdd": "Start an agent session to allow control.",
   "014956acecee601d": "Another agent session owns one or more of these tabs. Give this chat control instead?",
   "8d5ca48ebe6aaff5": "Browser tab permissions changed. Try again.",
-  "ae3396d79b7ac774": "Unable to change browser tab permissions"
+  "ae3396d79b7ac774": "Unable to change browser tab permissions",
+  "3bb07058aa265e34": "Ask Every Time",
+  "e871819d19ec3228": "Review tab request",
+  "e87099342fb219d1": "Allow All Tabs",
+  "0d0eff129998467c": "One tab allowed",
+  "045aeead9b85a786": "Ask Every Time",
+  "d9f382fb527998f6": ["Browser control: ", ["label"]],
+  "ff32dc4db5baa7ac": "Dismiss reminder",
+  "222449f4178890fa": "This chat can access this tab.",
+  "49c32f990263c549": "Agent access denied for this tab.",
+  "80eb84e0057fe36c": "Each agent session needs your approval for this tab.",
+  "306a27603abdd0a0": "Allow All Tabs is on. Current and future agents in this chat can access this tab.",
+  "4cfe9e33d66837cf": "Allow the requesting agent to access this tab for this session?",
+  "8536c096408c9e01": "Change",
+  "f809848da9dd9c58": "Can current and future agents in this chat access this tab?",
+  "bef29b710e782dda": "Require approval",
+  "c9e1617f9f1f4818": "Allow chat"
 }

@@ -23110,5 +23110,21 @@
   "6b87702975ab4cdd": "Inicie uma sessão de agente para permitir o controle.",
   "014956acecee601d": "Outra sessão de agente já controla uma ou mais dessas abas. Quer transferir o controle para este chat?",
   "8d5ca48ebe6aaff5": "As permissões das abas do navegador mudaram. Tente novamente.",
-  "ae3396d79b7ac774": "Não foi possível alterar as permissões das abas do navegador"
+  "ae3396d79b7ac774": "Não foi possível alterar as permissões das abas do navegador",
+  "3bb07058aa265e34": "Perguntar sempre",
+  "e871819d19ec3228": "Revisar solicitação de acesso",
+  "e87099342fb219d1": "Permitir todas as abas",
+  "0d0eff129998467c": "Uma aba permitida",
+  "045aeead9b85a786": "Perguntar sempre",
+  "d9f382fb527998f6": ["Controle do navegador: ", ["label"]],
+  "ff32dc4db5baa7ac": "Dispensar lembrete",
+  "222449f4178890fa": "Este chat tem acesso a esta aba.",
+  "49c32f990263c549": "Acesso dos agentes a esta aba negado.",
+  "80eb84e0057fe36c": "Cada sessão de agente precisa da sua aprovação para acessar esta aba.",
+  "306a27603abdd0a0": "O acesso a todas as abas está ativado. Os agentes atuais e futuros deste chat podem acessar esta aba.",
+  "4cfe9e33d66837cf": "Permitir que o agente solicitante acesse esta aba durante esta sessão?",
+  "8536c096408c9e01": "Alterar",
+  "f809848da9dd9c58": "Os agentes atuais e futuros deste chat podem acessar esta aba?",
+  "bef29b710e782dda": "Exigir aprovação",
+  "c9e1617f9f1f4818": "Permitir ao chat"
 }

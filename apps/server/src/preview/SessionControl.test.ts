@@ -100,6 +100,15 @@ describe("SessionControl", () => {
     expect(events).toEqual(["agent started", "agent finished", "human typed"]);
   });
 
+  it("does not replay unclaimed work across a blocked interval", async () => {
+    const control = new SessionControl(null);
+    const queued = control.agent("agent", async () => "stale");
+    control.setAgentGrant({ agentId: null });
+    control.setAgentGrant(undefined);
+    await expect(queued).rejects.toThrow(BrowserControlInterrupted);
+    await expect(control.agent("agent", async () => "fresh")).resolves.toBe("fresh");
+  });
+
   it.each(["switch agents", "restore defaults"] as const)(
     "drops work queued under the grant when you %s",
     async (change) => {

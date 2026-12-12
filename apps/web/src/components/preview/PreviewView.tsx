@@ -80,6 +80,7 @@ import { openPreviewSession } from "./openPreviewSession";
 import { showPreviewPopup } from "./showPreviewPopup";
 import { PreviewChromeRow } from "./PreviewChromeRow";
 import { PreviewEmptyState } from "./PreviewEmptyState";
+import { PreviewPermissionNotice } from "./PreviewPermissions";
 import { PreviewMoreMenu, type PreviewMoreMenuActions } from "./PreviewMoreMenu";
 import { commitBrowserViewportChange } from "~/browser/browserViewportActions";
 import { browserResponsiveViewportForToggle, useBrowserDefaults } from "~/browser/browserDefaults";
@@ -1056,6 +1057,14 @@ export function PreviewView({
         }
       />
 
+      {serverOwnsRendering && canManageAutomation && tabId && previewState.automation ? (
+        <PreviewPermissionNotice
+          key={`${runtimeTabId}:${previewState.automation.mode}`}
+          threadRef={threadRef}
+          tabId={tabId}
+          policy={previewState.automation}
+        />
+      ) : null}
       <div ref={serverBodyRef} className="relative min-h-0 flex-1 overflow-hidden">
         {runtimeTabId && snapshot && isServerTab ? (
           <>

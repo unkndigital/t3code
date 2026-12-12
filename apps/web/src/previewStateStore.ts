@@ -30,6 +30,7 @@ export interface DesktopPreviewOverlay {
 }
 
 export interface ThreadPreviewState {
+  automation?: PreviewListResult["automation"];
   snapshot: PreviewSessionSnapshot | null;
   sessions: Record<string, PreviewSessionSnapshot>;
   /** Tabs intentionally closed by this client. Stale list snapshots must not resurrect them. */
@@ -191,6 +192,8 @@ export function applyPreviewServerEvent(ref: ScopedThreadRef, event: PreviewEven
     if (event.revision < current.serverRevision) return current;
     const next = (() => {
       switch (event.type) {
+        case "automation":
+          return { ...current, automation: event.automation ?? undefined };
         case "opened":
         case "navigated":
         case "resized": {
@@ -365,6 +368,7 @@ export function reconcilePreviewServerSessions(
     return {
       ...current,
       sessions,
+      automation: result.automation,
       suppressedTabIds,
       activeTabId,
       snapshot,

@@ -24735,5 +24735,21 @@
   "6b87702975ab4cdd": "Uruchom sesję agenta, aby zezwolić na sterowanie.",
   "014956acecee601d": "Inna sesja agenta już kontroluje co najmniej jedną z tych kart. Czy przekazać kontrolę tej rozmowie?",
   "8d5ca48ebe6aaff5": "Uprawnienia do kart przeglądarki się zmieniły. Spróbuj ponownie.",
-  "ae3396d79b7ac774": "Nie można zmienić uprawnień do kart przeglądarki"
+  "ae3396d79b7ac774": "Nie można zmienić uprawnień do kart przeglądarki",
+  "3bb07058aa265e34": "Pytaj za każdym razem",
+  "e871819d19ec3228": "Sprawdź prośbę o dostęp",
+  "e87099342fb219d1": "Zezwól na sterowanie wszystkimi kartami",
+  "0d0eff129998467c": "Dostęp do jednej karty",
+  "045aeead9b85a786": "Pytaj za każdym razem",
+  "d9f382fb527998f6": ["Sterowanie przeglądarką: ", ["label"]],
+  "ff32dc4db5baa7ac": "Zamknij przypomnienie",
+  "222449f4178890fa": "Ten czat ma dostęp do tej karty.",
+  "49c32f990263c549": "Odmówiono agentom dostępu do tej karty.",
+  "80eb84e0057fe36c": "Każda sesja agenta wymaga Twojej zgody na dostęp do tej karty.",
+  "306a27603abdd0a0": "Włączono dostęp do wszystkich kart. Obecni i przyszli agenci na tym czacie mają dostęp do tej karty.",
+  "4cfe9e33d66837cf": "Zezwolić agentowi proszącemu o dostęp na korzystanie z tej karty w tej sesji?",
+  "8536c096408c9e01": "Zmień",
+  "f809848da9dd9c58": "Czy obecni i przyszli agenci na tym czacie mogą korzystać z tej karty?",
+  "bef29b710e782dda": "Wymagaj zgody",
+  "c9e1617f9f1f4818": "Zezwól czatowi"
 }

@@ -28,6 +28,7 @@ import {
   type PreviewAutomationNavigateInput,
   type PreviewAutomationPermission,
   type PreviewAutomationPermissionInput,
+  type PreviewAutomationPolicy,
   type PreviewAutomationNetworkEntry,
   type PreviewAutomationOpenInput,
   type PreviewAutomationPressInput,
@@ -778,16 +779,10 @@ const make = Effect.gen(function* () {
   const launchersDir = NodePath.join(config.stateDir, "server-browser", "launchers");
 
   const tabs = new Map<string, ServerTab>();
-  type AutomationGrant =
-    | { readonly mode: "tab"; readonly agentId: string | null; readonly tabIds: Set<string> }
-    | { readonly mode: "all"; readonly agentId: string | null };
-  // These grants follow the live preview sessions through CDP and viewer reconnects.
-  const automationGrants = new Map<ThreadId, AutomationGrant>();
-  const grantAppliesToTab = (
-    grant: AutomationGrant | undefined,
-    tabId: string,
-  ): grant is AutomationGrant =>
-    grant !== undefined && (grant.mode === "all" || grant.tabIds.has(tabId));
+  const policies = yield* manager.automation;
+  const permissionLock = yield* Semaphore.make(1);
+  // Keep the identity behind a pending or approved request on the server.
+  const requestingAgents = new Map<string, string>();
   const currentBrowserAgentId = (threadId: ThreadId) => {
     const providerSessionId = mcpSessions.currentBrowserSessionId(threadId);
     return providerSessionId === null
@@ -797,6 +792,44 @@ const make = Effect.gen(function* () {
           threadId,
         });
   };
+  const policyFor = (threadId: string, tabId: string) => {
+    const policy = policies.get(threadId);
+    return policy?.mode === "tab" && policy.tabId !== tabId ? undefined : policy;
+  };
+
+  const applyPermission = (tab: ServerTab) => {
+    const { threadId, tabId, control } = tab;
+    const policy = policyFor(threadId, tabId);
+    const decision = policy?.mode === "ask" ? policy.decisions[tabId] : undefined;
+    // A missing decision blocks even an otherwise unclaimed tab. Resolve the active credential
+    // at execution time so a queued operation cannot follow a handoff to a different agent.
+    control.setAgentGrant(
+      policy && {
+        get agentId() {
+          const current = currentBrowserAgentId(threadId);
+          if (policy.mode !== "ask" || decision?.access === "allow") return current;
+          return decision?.access === "request" &&
+            !decision.requestId &&
+            requestingAgents.get(tabKey(threadId, tabId)) === current
+            ? current
+            : null;
+        },
+      },
+    );
+    if (policy?.mode === "ask" && control.agentId === null) {
+      // A previously started recording must not capture frames while access is blocked.
+      const recording = tab.recording;
+      if (recording) {
+        tab.recording = null;
+        void recording.session.detach().catch(constVoid);
+        void recording.encoder.close().catch(constVoid);
+      }
+    }
+  };
+
+  const blocked = (tab: ServerTab, agentId: string | undefined) =>
+    policies.get(tab.threadId)?.mode === "ask" && (!agentId || !tab.control.agentMayAct(agentId));
+
   const pendingTabs = new Map<
     string,
     { readonly agentId: string | null; promise?: Promise<ServerTab> }
@@ -928,7 +961,7 @@ const make = Effect.gen(function* () {
             ? "you"
             : tab.control.controller !== null
               ? "another-viewer"
-              : tab.control.hasAgentAssignment
+              : tab.control.agentId !== null
                 ? "agent"
                 : "unclaimed",
         generation: tab.control.generation,
@@ -1710,9 +1743,8 @@ const make = Effect.gen(function* () {
     }
     page.on("close", () => dropTab(tab, true));
     page.on("crash", () => reopenCrashedTab(tab));
-    // Permission changes can race tab setup, and "all" grants also cover tabs opened later.
-    const grant = automationGrants.get(tab.threadId);
-    if (grantAppliesToTab(grant, tab.tabId)) control.setAgentGrant(grant);
+    // Tab creation can race a permission change or a viewer reconnect.
+    applyPermission(tab);
     tabs.set(key, tab);
     reportLiveTabs();
     // Desktop pages and popups navigate on their own and can finish loading before these listeners attach.
@@ -2461,6 +2493,35 @@ const make = Effect.gen(function* () {
         ...profileStatus(),
       };
     }
+    const tabList = () =>
+      [...tabs.values()]
+        .filter((candidate) => candidate.threadId === tab.threadId)
+        .map((candidate) =>
+          blocked(candidate, agentSessionId)
+            ? { tabId: candidate.tabId, url: null, ownedByCaller: false }
+            : {
+                tabId: candidate.tabId,
+                url: statusUrlOf(candidate),
+                ...(candidate.openerTabId === undefined
+                  ? {}
+                  : { openerTabId: candidate.openerTabId }),
+                owner: tabOwner(candidate),
+                ownedByCaller: candidate.control.agentId === agentSessionId,
+                visible: isVisible(candidate),
+                ...(candidate.profileId === undefined ? {} : { profileId: candidate.profileId }),
+              },
+        );
+    const restricted = () => ({
+      available: true,
+      visible: isVisible(tab),
+      tabId: tab.tabId,
+      url: null,
+      title: null,
+      loading: false,
+      tabs: tabList(),
+      ...profileStatus(),
+    });
+    if (blocked(tab, agentSessionId)) return restricted();
     const loadError = loadErrorOf(tab);
     const statusUrl = statusUrlOf(tab, loadError);
     const [viewport, title] = await Promise.all([
@@ -2475,6 +2536,7 @@ const make = Effect.gen(function* () {
             () => "",
           ).then((title) => title || null),
     ]);
+    if (blocked(tab, agentSessionId)) return restricted();
     const visible = isVisible(tab);
     return {
       available: true,
@@ -2497,17 +2559,7 @@ const make = Effect.gen(function* () {
         : null,
       viewportSetting: tab.setting,
       ...(viewport ? { viewport } : {}),
-      tabs: [...tabs.values()]
-        .filter((candidate) => candidate.threadId === tab.threadId)
-        .map((candidate) => ({
-          tabId: candidate.tabId,
-          url: statusUrlOf(candidate),
-          ...(candidate.openerTabId === undefined ? {} : { openerTabId: candidate.openerTabId }),
-          owner: tabOwner(candidate),
-          ownedByCaller: candidate.control.agentId === agentSessionId,
-          visible: isVisible(candidate),
-          ...(candidate.profileId === undefined ? {} : { profileId: candidate.profileId }),
-        })),
+      tabs: tabList(),
       ...profileStatus(),
       downloads: tab.downloads.map(({ fileName, path, sizeBytes, url, completedAt }) => ({
         fileName,
@@ -2613,7 +2665,7 @@ const make = Effect.gen(function* () {
     if (data !== undefined && changes === tab.desktopViewportChanges) return [data, width] as const;
   };
 
-  const startRecording = (tab: ServerTab): Promise<Recording> => {
+  const startRecording = (tab: ServerTab, agentId: string | undefined): Promise<Recording> => {
     const started = withCaptureLock(tab, async () => {
       if (tab.recording) return tab.recording;
       const encoder = await contexts.scratchPage();
@@ -2685,7 +2737,7 @@ const make = Effect.gen(function* () {
           framesInFlight.add(delivered);
         });
         await opened.send("Page.startScreencast", RECORDING_SCREENCAST);
-        if (tab.closing) throw new Error("The tab closed while the recording started.");
+        if (tab.closing || blocked(tab, agentId)) throw new BrowserControlInterrupted();
         const recording: Recording = {
           encoder,
           session: opened,
@@ -2962,6 +3014,35 @@ const make = Effect.gen(function* () {
     }
   };
 
+  const checkAccess = async (tab: ServerTab, agentId: string) => {
+    const { threadId, tabId } = tab;
+    const requested = await runPromise(
+      Effect.gen(function* () {
+        const policy = policies.get(threadId);
+        if (policy?.mode !== "ask" || currentBrowserAgentId(threadId) !== agentId) return false;
+        const decision = policy.decisions[tabId];
+        if (decision?.access !== "request") return false;
+        const key = tabKey(threadId, tabId);
+        if (requestingAgents.get(key) !== agentId) {
+          const requestId = NodeCrypto.randomUUID();
+          yield* manager.setAutomation(threadId, tabId, {
+            ...policy,
+            decisions: { ...policy.decisions, [tabId]: { access: "request", requestId } },
+          });
+          requestingAgents.set(key, agentId);
+          applyPermission(tab);
+        }
+        return true;
+      }).pipe(permissionLock.withPermits(1)),
+    );
+    throw new BrowserControlInterrupted({
+      message: requested
+        ? "Waiting for approval in the Browser panel. Retry after approval."
+        : "Access to this tab is blocked in the Browser panel.",
+      reason: "agentMismatch",
+    });
+  };
+
   const runOperation = async (
     request: PreviewAutomationRequest,
     deadlineMs: number,
@@ -3027,9 +3108,12 @@ const make = Effect.gen(function* () {
             : undefined;
         const navigationTimeout = Math.min(request.timeoutMs, NAVIGATION_TIMEOUT_MS);
         const profileId = existing ? undefined : resolveOpenProfile(open.profileId);
+        const policy = policies.get(request.threadId);
         if (!existing) {
-          const grant = automationGrants.get(ThreadId.make(request.threadId));
-          if (grant?.mode === "all" && grant.agentId !== request.agentSessionId) {
+          if (
+            (policy?.mode === "all" || policy?.mode === "ask") &&
+            currentBrowserAgentId(ThreadId.make(request.threadId)) !== request.agentSessionId
+          ) {
             throw new BrowserControlInterrupted({
               message: "This browser tab belongs to another agent session.",
               reason: "agentMismatch",
@@ -3043,15 +3127,17 @@ const make = Effect.gen(function* () {
             openTab(
               {
                 threadId: request.threadId,
-                ...(url ? { url } : {}),
+                // Ask before even loading a model-supplied URL into a signed-in profile.
+                ...(url && policy?.mode !== "ask" ? { url } : {}),
                 ...(profileId === undefined ? {} : { profileId }),
                 runtime: "server",
-                reveal: false,
+                reveal: policy?.mode === "ask",
                 automationOwner: request.agentSessionId,
               },
               { reclaimIdleSlot: true },
             ),
           ));
+        if (blocked(tab, request.agentSessionId)) await checkAccess(tab, request.agentSessionId);
         if (existing?.dialog)
           throw new BrowserControlInterrupted({
             message:
@@ -3158,6 +3244,7 @@ const make = Effect.gen(function* () {
     }
     const tab = await requireTab(request);
     const agentSessionId = request.agentSessionId!;
+    if (blocked(tab, agentSessionId)) await checkAccess(tab, agentSessionId);
     if (!READ_OPERATIONS.has(request.operation) && !tab.control.agentMayAct(agentSessionId))
       throw new BrowserControlInterrupted({
         message:
@@ -3395,7 +3482,7 @@ const make = Effect.gen(function* () {
       case "waitFor":
         return ServerBrowserPage.waitFor(tab.page, input as PreviewAutomationWaitForInput);
       case "recordingStart": {
-        const recording = await startRecording(tab);
+        const recording = await startRecording(tab, request.agentSessionId);
         return { tabId: tab.tabId, recording: true, startedAt: recording.startedAt };
       }
     }
@@ -3443,9 +3530,18 @@ const make = Effect.gen(function* () {
       const tab = tabs.get(key);
       if (event.type === "closed") {
         const threadId = ThreadId.make(event.threadId);
-        const grant = automationGrants.get(threadId);
-        if (grant?.mode === "tab" && grant.tabIds.delete(event.tabId) && grant.tabIds.size === 0)
-          automationGrants.delete(threadId);
+        await runPromise(
+          Effect.gen(function* () {
+            requestingAgents.delete(key);
+            const policy = policyFor(threadId, event.tabId);
+            if (policy?.mode === "tab")
+              yield* manager.setAutomation(threadId, event.tabId, undefined);
+            if (policy?.mode === "ask" && policy.decisions[event.tabId]) {
+              const { [event.tabId]: _closed, ...decisions } = policy.decisions;
+              yield* manager.setAutomation(threadId, event.tabId, { mode: "ask", decisions });
+            }
+          }).pipe(permissionLock.withPermits(1)),
+        );
         if (!tab && pendingTabs.has(key)) closedPendingTabs.add(key);
       }
       if (!tab) return;
@@ -3985,7 +4081,8 @@ const make = Effect.gen(function* () {
           reportLiveTabs();
         }),
     );
-    if (input.canOperate && !tab.control.hasAgentAssignment && tab.control.controller === null) {
+    // An unanswered prompt reserves the tab against automation, not against its human viewer.
+    if (input.canOperate && tab.control.agentId === null && tab.control.controller === null) {
       yield* Effect.promise(() => tab.control.take(viewer.id));
     }
     broadcastControl(tab);
@@ -4270,71 +4367,72 @@ const make = Effect.gen(function* () {
 
   const automationPermission: ServerBrowser["Service"]["automationPermission"] = Effect.fn(
     "ServerBrowser.automationPermission",
-  )(function* ({ threadId, tabId, change }) {
-    const { sessions } = yield* manager.list({ threadId });
-    const openTabs = sessions.filter((session) => session.runtime === "server");
-    if (!openTabs.some((session) => session.tabId === tabId))
-      return yield* new PreviewSessionLookupError({ threadId, tabId });
+  )(
+    function* ({ threadId, tabId, change }) {
+      const { sessions } = yield* manager.list({ threadId });
+      const openTabs = sessions.filter((session) => session.runtime === "server");
+      if (!openTabs.some((session) => session.tabId === tabId))
+        return yield* new PreviewSessionLookupError({ threadId, tabId });
 
-    const agentId = currentBrowserAgentId(threadId);
-    const previous = automationGrants.get(threadId);
-    const current: PreviewAutomationPermission = {
-      mode: grantAppliesToTab(previous, tabId) ? previous.mode : "default",
-      canGrant: agentId !== null,
-    };
-    if (!change || (change.mode !== "default" && agentId === null)) return current;
-
-    let next: AutomationGrant | undefined;
-    if (change.mode !== "default" && agentId !== null) {
-      const targets = openTabs.filter((tab) => change.mode === "all" || tab.tabId === tabId);
-      const assignments = targets.map(({ tabId, automationOwner }) => [
-        tabId,
-        grantAppliesToTab(previous, tabId) ? previous.agentId : (automationOwner ?? null),
-      ]);
-      if (assignments.some(([, owner]) => owner !== null && owner !== agentId)) {
-        // Confirmation covers the exact agent, target tabs and owners the user was asked about.
-        const confirmation = NodeCrypto.createHash("sha256")
-          .update(encodeAutomationConfirmation([agentId, change.mode, assignments]))
-          .digest("base64url");
-        if (change.confirmation !== confirmation) return { ...current, confirmation };
+      const agentId = currentBrowserAgentId(threadId);
+      const previous = policies.get(threadId);
+      const current: PreviewAutomationPermission = {
+        mode: policyFor(threadId, tabId)?.mode ?? "default",
+        canGrant: agentId !== null,
+      };
+      if (!change) return current;
+      const { mode, decision, requestId } = change;
+      const key = tabKey(threadId, tabId);
+      const prior = previous?.mode === "ask" ? previous.decisions[tabId] : undefined;
+      if (
+        (decision && (mode !== "ask" || previous?.mode !== "ask")) ||
+        (decision && prior?.requestId !== requestId) ||
+        (decision === "approve" && (!requestId || requestingAgents.get(key) !== agentId)) ||
+        ((mode === "all" || mode === "tab") && !agentId)
+      ) {
+        return { ...current, stale: true };
       }
-      // Resolve the chat's current credential when the tab checks control, including in its queue.
-      next =
-        change.mode === "all"
-          ? {
-              mode: "all",
-              get agentId() {
-                return currentBrowserAgentId(threadId);
-              },
-            }
-          : {
-              mode: "tab",
-              get agentId() {
-                return currentBrowserAgentId(threadId);
-              },
-              tabIds: new Set([tabId]),
-            };
-    }
-    if (next) automationGrants.set(threadId, next);
-    else automationGrants.delete(threadId);
 
-    const affectedTabIds = new Set<string>();
-    if (previous?.mode === "all" || next?.mode === "all") {
+      if (mode === "all" || mode === "tab" || decision === "allow" || decision === "approve") {
+        const targets = openTabs.filter((tab) => mode === "all" || tab.tabId === tabId);
+        const assignments = targets.map(({ tabId, automationOwner }) => [
+          tabId,
+          tabs.get(tabKey(threadId, tabId))?.control.agentId ?? automationOwner ?? null,
+        ]);
+        if (assignments.some(([, owner]) => owner !== null && owner !== agentId)) {
+          // A confirmation only covers the exact agent, tabs and assignments shown to the user.
+          const confirmation = NodeCrypto.createHash("sha256")
+            .update(encodeAutomationConfirmation([agentId, mode, decision, requestId, assignments]))
+            .digest("base64url");
+          if (change.confirmation !== confirmation) return { ...current, confirmation };
+        }
+      }
+
+      let next: PreviewAutomationPolicy | undefined;
+      if (mode === "ask") {
+        const decisions = previous?.mode === "ask" ? { ...previous.decisions } : {};
+        if (decision) decisions[tabId] = { access: decision === "approve" ? "request" : decision };
+        else delete decisions[tabId];
+        next = { mode, decisions };
+      } else if (mode === "tab") next = { mode, tabId };
+      else if (mode === "all") next = { mode };
+
+      if (previous?.mode === "ask" && mode !== "ask") {
+        for (const id of Object.keys(previous.decisions))
+          requestingAgents.delete(tabKey(threadId, id));
+      }
+      if (decision !== "approve") requestingAgents.delete(key);
+      yield* manager.setAutomation(threadId, tabId, next);
       for (const tab of tabs.values()) {
-        if (tab.threadId === threadId) affectedTabIds.add(tab.tabId);
+        if (tab.threadId !== threadId || (decision && tab.tabId !== tabId)) continue;
+        applyPermission(tab);
+        broadcastControl(tab);
       }
-    } else {
-      for (const id of previous?.tabIds ?? []) affectedTabIds.add(id);
-      for (const id of next?.tabIds ?? []) affectedTabIds.add(id);
-    }
-    for (const id of affectedTabIds) {
-      const tab = tabs.get(tabKey(threadId, id));
-      if (!tab) continue;
-      tab.control.setAgentGrant(grantAppliesToTab(next, id) ? next : undefined);
-      broadcastControl(tab);
-    }
-    return { ...current, mode: change.mode };
-  });
+      return { ...current, mode };
+    },
+    Effect.uninterruptible,
+    permissionLock.withPermits(1),
+  );
 
   return ServerBrowser.of({
     automationPermission,

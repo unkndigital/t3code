@@ -14,13 +14,24 @@ export const layer = McpToolAccess.toLayer(PreviewControlsToolkit, {
   t3_preview_list: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const { scope, manager } = yield* access;
-      const result = yield* manager.list({ threadId: scope.thread.threadId });
+      const { automation, sessions, serverEpoch, revision } = yield* manager.list({
+        threadId: scope.thread.threadId,
+      });
+      // Only the browser broker can verify session approvals. Keep protected page metadata out of this list.
+      const visible =
+        automation?.mode === "ask"
+          ? sessions.filter(
+              (tab) =>
+                tab.runtime !== "server" || automation.decisions[tab.tabId]?.access === "allow",
+            )
+          : sessions;
       const start = input.cursor ?? 0;
       const end = start + (input.limit ?? 20);
       return {
-        ...result,
-        sessions: result.sessions.slice(start, end),
-        nextCursor: end < result.sessions.length ? end : null,
+        serverEpoch,
+        revision,
+        sessions: visible.slice(start, end),
+        nextCursor: end < visible.length ? end : null,
       };
     }),
   ),

@@ -3616,6 +3616,93 @@ it.effect("keeps browser grants across agent switches until defaults are restore
       yield* navigate(latest);
       expect((yield* status(otherThread.tabId, latest)).tabId).toBeNull();
 
+      yield* browser.automationPermission({ ...target, change: { mode: "ask" } });
+      const read = (caller: typeof scope) =>
+        broker.invoke<PreviewAutomationSnapshot>({
+          scope: caller,
+          operation: "snapshot",
+          tabId: target.tabId,
+          input: {},
+        });
+      expect(yield* status(target.tabId, latest)).toMatchObject({ url: null, title: null });
+      expect(yield* read(latest).pipe(Effect.flip)).toMatchObject({ reason: "agentMismatch" });
+      expect(yield* navigate(scope).pipe(Effect.flip)).toMatchObject({ reason: "agentMismatch" });
+      const fresh = yield* manager.open({ threadId, runtime: "server" });
+      const viewer = yield* browser.attachViewer(viewerInput(fresh.tabId, true));
+      expect(yield* Queue.takeAll(viewer.output)).toContainEqual(
+        expect.objectContaining({ _tag: "control", controller: "you" }),
+      );
+      yield* viewer.input({ type: "releaseControl" });
+      expect(yield* Queue.takeAll(viewer.output)).toContainEqual(
+        expect.objectContaining({ _tag: "control", controller: "unclaimed" }),
+      );
+      expect(
+        yield* broker
+          .invoke<PreviewAutomationSnapshot>({
+            scope: latest,
+            operation: "snapshot",
+            tabId: fresh.tabId,
+            input: {},
+          })
+          .pipe(Effect.flip),
+      ).toMatchObject({ reason: "agentMismatch" });
+      expect(yield* browser.automationPermission({ threadId, tabId: fresh.tabId })).toMatchObject({
+        mode: "ask",
+      });
+      yield* browser.automationPermission({
+        ...target,
+        change: { mode: "ask", decision: "request" },
+      });
+      const policies = yield* manager.automation;
+      const getRequest = () => {
+        const policy = policies.get(threadId);
+        return policy?.mode === "ask" ? policy.decisions[target.tabId]?.requestId : undefined;
+      };
+      expect(yield* navigate(latest).pipe(Effect.flip)).toMatchObject({ reason: "agentMismatch" });
+      const priorRequest = getRequest();
+      expect(priorRequest).toBeDefined();
+      yield* setSession(current);
+      expect(
+        yield* browser.automationPermission({
+          ...target,
+          change: { mode: "ask", decision: "approve", requestId: priorRequest! },
+        }),
+      ).toMatchObject({ stale: true });
+      expect(yield* navigate(current).pipe(Effect.flip)).toMatchObject({ reason: "agentMismatch" });
+      const requestId = getRequest()!;
+      expect(requestId).not.toBe(priorRequest);
+      const approval = { mode: "ask", decision: "approve", requestId } as const;
+      const warning = yield* browser.automationPermission({ ...target, change: approval });
+      expect(warning.confirmation).toBeDefined();
+      yield* browser.automationPermission({
+        ...target,
+        change: { ...approval, confirmation: warning.confirmation! },
+      });
+      yield* navigate(current);
+      expect(
+        (yield* status(target.tabId, current)).tabs?.find((t) => t.tabId === second.tabId)?.url,
+      ).toBeNull();
+      yield* setSession(next);
+      expect(yield* read(next).pipe(Effect.flip)).toMatchObject({ reason: "agentMismatch" });
+      yield* browser.automationPermission({
+        ...target,
+        change: { mode: "ask", decision: "deny", requestId: getRequest()! },
+      });
+      expect(yield* read(next).pipe(Effect.flip)).toMatchObject({ reason: "agentMismatch" });
+      expect(getRequest()).toBeUndefined();
+      const allow = yield* browser.automationPermission({
+        ...target,
+        change: { mode: "ask", decision: "allow" },
+      });
+      yield* browser.automationPermission({
+        ...target,
+        change: { mode: "ask", decision: "allow", confirmation: allow.confirmation! },
+      });
+      yield* navigate(next);
+      yield* setSession(latest);
+      yield* navigate(latest);
+      expect(yield* open(latest).pipe(Effect.flip)).toMatchObject({ reason: "agentMismatch" });
+
       yield* browser.automationPermission({ ...target, change: { mode: "default" } });
       expect((yield* status(target.tabId, scope)).control?.ownedByCaller).toBe(true);
       expect((yield* status(openedByNext.tabId!, next)).control?.ownedByCaller).toBe(true);

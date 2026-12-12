@@ -463,7 +463,10 @@ export function ServerBrowserSurface(props: {
       if (!size) return;
       const ratio = window.devicePixelRatio || 1;
       const width = Math.max(1, Math.round(size.width * ratio));
-      const height = Math.max(1, Math.round(size.height * ratio));
+      // Reconnecting releases human control. Size the stream cap to the panel so showing
+      // or dismissing a permission notice only resizes the viewport on the existing stream.
+      const panelHeight = element.closest("[data-preview-view]")?.clientHeight;
+      const height = Math.max(1, Math.round((panelHeight || size.height) * ratio));
       setCap((current) => {
         if (current === null) return { width, height };
         const nextWidth =

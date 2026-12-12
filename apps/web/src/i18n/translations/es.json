@@ -23094,5 +23094,21 @@
   "6b87702975ab4cdd": "Inicia una sesión de agente para permitir el control.",
   "014956acecee601d": "Otra sesión de agente ya controla una o más de estas pestañas. ¿Quieres darle el control a este chat?",
   "8d5ca48ebe6aaff5": "Los permisos de las pestañas del navegador han cambiado. Inténtalo de nuevo.",
-  "ae3396d79b7ac774": "No se pudieron cambiar los permisos de las pestañas del navegador"
+  "ae3396d79b7ac774": "No se pudieron cambiar los permisos de las pestañas del navegador",
+  "3bb07058aa265e34": "Preguntar siempre",
+  "e871819d19ec3228": "Revisar solicitud de pestaña",
+  "e87099342fb219d1": "Permitir todas las pestañas",
+  "0d0eff129998467c": "Una pestaña permitida",
+  "045aeead9b85a786": "Preguntar siempre",
+  "d9f382fb527998f6": ["Control del navegador: ", ["label"]],
+  "ff32dc4db5baa7ac": "Descartar aviso",
+  "222449f4178890fa": "Este chat tiene acceso a esta pestaña.",
+  "49c32f990263c549": "Acceso denegado a los agentes para esta pestaña.",
+  "80eb84e0057fe36c": "Cada sesión de agente necesita tu aprobación para acceder a esta pestaña.",
+  "306a27603abdd0a0": "Está activado el acceso a todas las pestañas. Los agentes actuales y futuros de este chat pueden acceder a esta pestaña.",
+  "4cfe9e33d66837cf": "¿Permitir que el agente que lo solicita acceda a esta pestaña durante esta sesión?",
+  "8536c096408c9e01": "Cambiar",
+  "f809848da9dd9c58": "¿Pueden acceder a esta pestaña los agentes actuales y futuros de este chat?",
+  "bef29b710e782dda": "Exigir aprobación",
+  "c9e1617f9f1f4818": "Permitir al chat"
 }

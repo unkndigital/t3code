@@ -32,7 +32,9 @@ const PreviewListTool = Tool.make("t3_preview_list", {
     limit: Schema.optional(clampedPositiveInt(50)),
   }),
   success: Schema.Struct({
-    ...PreviewListResult.fields,
+    sessions: PreviewListResult.fields.sessions,
+    serverEpoch: PreviewListResult.fields.serverEpoch,
+    revision: PreviewListResult.fields.revision,
     nextCursor: Schema.NullOr(NonNegativeInt),
   }),
 })

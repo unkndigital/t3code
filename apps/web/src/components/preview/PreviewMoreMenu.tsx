@@ -1,5 +1,3 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type {
   DesktopPreviewColorScheme,
   PreviewAutomationPermission,
@@ -27,9 +25,7 @@ import {
   MenuTrigger,
 } from "~/components/ui/menu";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
-import { toastManager } from "~/components/ui/toast";
-import { requestConfirmDialog } from "~/confirmDialog";
-import { m as resolveMessage } from "~/i18n/messages";
+import { usePreviewPermissionChange } from "./PreviewPermissions";
 import { previewEnvironment } from "~/state/preview";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -111,7 +107,8 @@ export function PreviewMoreMenu({
   const automationPermission = useAtomCommand(previewEnvironment.automationPermission);
   const [menuOpen, setMenuOpen] = useState(false);
   const [permission, setPermission] = useState<PreviewAutomationPermission | null>(null);
-  const [changingPermission, setChangingPermission] = useState(false);
+  const { busy: changingPermission, changePermission: updatePermission } =
+    usePreviewPermissionChange(automation);
   const changeMenuOpen = async (open: boolean) => {
     setMenuOpen(open);
     if (!open || !automation) return;
@@ -124,44 +121,9 @@ export function PreviewMoreMenu({
     if (result._tag === "Success") setPermission(result.value);
   };
 
-  const changePermission = async (mode: PreviewAutomationPermissionMode) => {
-    if (!automation || changingPermission) return;
+  const changePermission = (mode: PreviewAutomationPermissionMode) => {
     setMenuOpen(false);
-    setChangingPermission(true);
-    const { threadRef, tabId } = automation;
-    const target = { threadId: threadRef.threadId, tabId };
-    let result = await automationPermission({
-      environmentId: threadRef.environmentId,
-      input: { ...target, change: { mode } },
-    });
-    if (result._tag === "Success" && result.value.confirmation !== undefined) {
-      const confirmed = await requestConfirmDialog(
-        gt`Another agent session owns one or more of these tabs. Give this chat control instead?`,
-        { initialFocus: "cancel" },
-      );
-      if (confirmed) {
-        result = await automationPermission({
-          environmentId: threadRef.environmentId,
-          input: { ...target, change: { mode, confirmation: result.value.confirmation } },
-        });
-        if (result._tag === "Success" && result.value.confirmation !== undefined) {
-          toastManager.add({
-            type: "error",
-            title: gt`Browser tab permissions changed. Try again.`,
-          });
-        }
-      }
-    }
-    if (result._tag === "Success") setPermission(result.value);
-    else {
-      const description = thrownErrorMessage(squashAtomCommandFailure(result), resolveMessage);
-      toastManager.add({
-        type: "error",
-        title: gt`Unable to change browser tab permissions`,
-        ...(description === null ? {} : { description }),
-      });
-    }
-    setChangingPermission(false);
+    return updatePermission({ mode });
   };
 
   return (
@@ -213,6 +175,9 @@ export function PreviewMoreMenu({
                   onClick={() => void changePermission("all")}
                 >
                   <T>Allow All Tabs</T>
+                </MenuRadioItem>
+                <MenuRadioItem value="ask" onClick={() => void changePermission("ask")}>
+                  <T>Ask Every Time</T>
                 </MenuRadioItem>
               </MenuRadioGroup>
               {permission?.canGrant === false ? (

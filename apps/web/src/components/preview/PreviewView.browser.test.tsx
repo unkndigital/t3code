@@ -7,6 +7,7 @@ import {
   FILL_PREVIEW_VIEWPORT,
   ThreadId,
   type PreviewAutomationPermissionInput,
+  type PreviewAutomationPolicy,
   type PreviewAutomationPermission,
 } from "@t3tools/contracts";
 import { type ComponentProps } from "react";
@@ -21,6 +22,7 @@ import type { PreviewableServer } from "./useDiscoveredLocalServers";
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(async (_tabId: string, _url: string): Promise<void> => undefined),
   rememberPreviewUrl: vi.fn(),
+  automation: undefined as PreviewAutomationPolicy | undefined,
   automationPermission: vi.fn<
     (request: { input: PreviewAutomationPermissionInput }) => Promise<{
       _tag: "Success";
@@ -124,6 +126,7 @@ vi.mock(import("~/previewStateStore"), async (original) => ({
   rememberPreviewUrl: mocks.rememberPreviewUrl,
   useThreadPreviewState: (() => ({
     activeTabId: "tab-1",
+    automation: mocks.automation,
     serverEpoch: mocks.serverEpoch,
     desktopByTabId: {
       "tab-1": {
@@ -248,6 +251,7 @@ function setup() {
   mocks.readEnvironmentScope.mockReset().mockReturnValue(true);
   mocks.setAnnotationSendEnabled.mockReset().mockResolvedValue(undefined);
   mocks.pickElement.mockReset();
+  mocks.automation = undefined;
   mocks.pictureInPicture = false;
   mocks.showEmptyState = false;
   mocks.idleServerTab = false;
@@ -314,6 +318,46 @@ describe("PreviewView", () => {
     await expect.element(all).toHaveAttribute("aria-checked", "true");
     await page.getByRole("menuitemradio", { name: "Allow This Tab" }).click();
     await expect.poll(() => mode).toBe("tab");
+    await openPermissions();
+    await page.getByRole("menuitemradio", { name: "Ask Every Time" }).click();
+    await expect.poll(() => mode).toBe("ask");
+  });
+
+  it("requires a user choice and sends the exact request being approved", async () => {
+    setup();
+    mocks.nativeServerTab = true;
+    mocks.automation = { mode: "ask", decisions: {} };
+    mocks.automationPermission.mockResolvedValue({
+      _tag: "Success",
+      value: { mode: "ask", canGrant: true },
+    });
+    await using screen = await render(view());
+    await expect.element(page.getByRole("button", { name: "Allow chat" })).toBeEnabled();
+    await expect.element(page.getByRole("button", { name: "Deny" })).toBeEnabled();
+    expect(mocks.automationPermission).not.toHaveBeenCalled();
+    await page.getByRole("button", { name: "Require approval" }).click();
+    expect(mocks.automationPermission).toHaveBeenCalledWith({
+      environmentId: TEST_THREAD_REF.environmentId,
+      input: {
+        threadId: TEST_THREAD_REF.threadId,
+        tabId: "tab-1",
+        change: { mode: "ask", decision: "request" },
+      },
+    });
+    mocks.automation = {
+      mode: "ask",
+      decisions: { "tab-1": { access: "request", requestId: "request-for-agent" } },
+    };
+    await screen.rerender(view());
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    expect(mocks.automationPermission).toHaveBeenLastCalledWith({
+      environmentId: TEST_THREAD_REF.environmentId,
+      input: {
+        threadId: TEST_THREAD_REF.threadId,
+        tabId: "tab-1",
+        change: { mode: "ask", decision: "approve", requestId: "request-for-agent" },
+      },
+    });
   });
 
   const savedCapture = (kind: "screenshot" | "recording", sizeBytes = 3) => {

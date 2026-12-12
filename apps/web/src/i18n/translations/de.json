@@ -23169,5 +23169,21 @@
   "6b87702975ab4cdd": "Starte eine Agentensitzung, um die Steuerung freizugeben.",
   "014956acecee601d": "Eine andere Agentensitzung steuert bereits mindestens einen dieser Tabs. Soll dieser Chat die Steuerung übernehmen?",
   "8d5ca48ebe6aaff5": "Die Berechtigungen für die Browser-Tabs haben sich geändert. Versuche es erneut.",
-  "ae3396d79b7ac774": "Die Berechtigungen für die Browser-Tabs konnten nicht geändert werden"
+  "ae3396d79b7ac774": "Die Berechtigungen für die Browser-Tabs konnten nicht geändert werden",
+  "3bb07058aa265e34": "Jedes Mal fragen",
+  "e871819d19ec3228": "Tab-Anfrage prüfen",
+  "e87099342fb219d1": "Alle Tabs freigeben",
+  "0d0eff129998467c": "Ein Tab erlaubt",
+  "045aeead9b85a786": "Jedes Mal fragen",
+  "d9f382fb527998f6": ["Browsersteuerung: ", ["label"]],
+  "ff32dc4db5baa7ac": "Hinweis schließen",
+  "222449f4178890fa": "Dieser Chat hat Zugriff auf diesen Tab.",
+  "49c32f990263c549": "Agenten haben keinen Zugriff auf diesen Tab.",
+  "80eb84e0057fe36c": "Jede Agentensitzung benötigt deine Zustimmung für diesen Tab.",
+  "306a27603abdd0a0": "„Alle Tabs erlauben“ ist aktiv. Aktuelle und zukünftige Agenten in diesem Chat können auf diesen Tab zugreifen.",
+  "4cfe9e33d66837cf": "Dem anfragenden Agenten für diese Sitzung Zugriff auf diesen Tab erlauben?",
+  "8536c096408c9e01": "Ändern",
+  "f809848da9dd9c58": "Dürfen aktuelle und zukünftige Agenten in diesem Chat auf diesen Tab zugreifen?",
+  "bef29b710e782dda": "Zustimmung anfordern",
+  "c9e1617f9f1f4818": "Chat zulassen"
 }
